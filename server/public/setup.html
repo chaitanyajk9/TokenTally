@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TokenTally · Set admin password</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="login-page">
+    <main class="login-card">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <span class="brand-name">TokenTally</span>
+      </div>
+      <h1>Set admin password</h1>
+      <p class="muted">
+        This server has no admin password yet. Choose one to finish setting it up. It is stored
+        only as a hash, and you can change it later on the Settings page.
+      </p>
+      <form id="setup" autocomplete="off">
+        <label for="code">Setup code</label>
+        <input id="code" name="code" type="text" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" required autofocus />
+        <p class="field-hint">
+          Printed in the server's log. With PM2: <code>pm2 logs tokentally</code>.
+        </p>
+        <label for="password">Admin password</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required />
+        <label for="confirm">Type it again</label>
+        <input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="12" required />
+        <p class="field-hint">At least 12 characters.</p>
+        <p class="login-error" id="error" role="alert" hidden></p>
+        <button class="btn" type="submit">Set password and open the dashboard</button>
+      </form>
+    </main>
+    <script src="/setup.js"></script>
+  </body>
+</html>

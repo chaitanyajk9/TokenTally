@@ -1,7 +1,7 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { migrate, openTestDatabase } from '../src/db.mjs';
+import { migrate, openTestDatabase, SCHEMA_VERSION } from '../src/db.mjs';
 import { applyEvent } from '../src/ingest.mjs';
 import {
   defaultWeekBounds,
@@ -178,7 +178,7 @@ describe('upgrading an existing database', () => {
 
     const row = db.prepare('SELECT workspace, git_branch FROM sessions').get();
     assert.deepEqual({ ...row }, { workspace: null, git_branch: null });
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
     const index = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_sessions_workspace'").get();
     assert.equal(index, undefined);
   });

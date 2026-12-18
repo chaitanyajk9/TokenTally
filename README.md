@@ -53,9 +53,10 @@ limit or what is left of it.
 1. **Start the server** on a machine the PCs can reach:
    ```bash
    cd server
-   export TT_ADMIN_PASSWORD='a long password, 12 characters or more'
    npm start          # http://<server>:3000
    ```
+   Open the dashboard: it asks for the setup code printed by the server, and
+   for the admin password you want.
    For a lasting setup, see [docs/DEPLOY-SERVER.md](docs/DEPLOY-SERVER.md).
 2. **Build the installers** with your server's address baked in. Set the
    repository variable `TT_SERVER_URL` and push a tag such as `v0.1.0`. See
@@ -63,7 +64,7 @@ limit or what is left of it.
    installers contain the server address.
 3. **Install the agent** on each PC. Each developer enters their name once.
    See [docs/INSTALL-AGENT.md](docs/INSTALL-AGENT.md).
-4. **Open the dashboard** and log in with the admin password. See
+4. **Open the dashboard** and log in with the admin password you set. See
    [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md).
 
 ## Documents

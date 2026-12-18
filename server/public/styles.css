@@ -1274,3 +1274,83 @@ tbody tr:has(+ tr.notes-row) td {
 .pc-table .col-sessions { width: 8%; }
 .pc-table .col-actions { width: 230px; }
 .pc-table.with-actions { min-width: 980px; }
+
+.field-hint {
+  margin: -2px 0 6px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.field-hint code,
+.login-card code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.login-card label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* ---- Settings page ---- */
+
+.settings-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: start;
+}
+
+.settings-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.settings-card h3 {
+  margin: 0;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-card form {
+  display: grid;
+  gap: 8px;
+}
+
+.settings-card label {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.settings-card input {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.settings-card input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.settings-card .row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}

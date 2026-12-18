@@ -34,12 +34,20 @@ You need:
 match the `TT_SERVER_URL` the installers were built with (see [RELEASE.md](RELEASE.md)), for
 example `http://192.168.2.5:3000`. If you move the server, you must build new installers.
 
-Choose two passwords of **at least 12 characters**:
+The dashboard has two passwords of **at least 12 characters**:
 
-- **Admin password** (`TT_ADMIN_PASSWORD`): can do everything, including pause and log out.
-- **Viewer password** (`TT_VIEWER_PASSWORD`, optional): can see the reports but change nothing.
+- **Admin password**: can do everything, including pause and log out.
+- **Viewer password** (optional): can see the reports but change nothing.
 
-The server will not start without an admin password.
+You don't put them in a settings file. The first time you open the dashboard, it shows a
+**Set admin password** screen. It asks for a **setup code**, which the server prints in its log
+when it starts (for example `pm2 logs tokentally` or `journalctl -u tokentally`), so only someone
+who can see the server can claim it. Turn on the viewer password later on the **Settings** page.
+Both are stored in the database as salted scrypt hashes, never as text.
+
+(`TT_ADMIN_PASSWORD` and `TT_VIEWER_PASSWORD` still work for a server set up without the
+dashboard: on the first start they are hashed into the database, and after that they are ignored
+and can be removed.)
 
 ---
 
@@ -85,7 +93,7 @@ sudo cp -r tokentally-server-0.1.0/. /opt/tokentally/
 sudo nano /etc/tokentally/server.env
 ```
 
-Paste this, and change the passwords:
+Paste this:
 
 ```ini
 PORT=3000
@@ -94,8 +102,6 @@ TT_DB=/var/lib/tokentally/tokentally.db
 TT_BACKUP_DIR=/var/lib/tokentally/backups
 TT_BACKUP_KEEP_DAYS=30
 TT_UPDATES_DIR=/var/lib/tokentally/updates
-TT_ADMIN_PASSWORD=change-me-to-a-long-password
-TT_VIEWER_PASSWORD=another-long-password
 # TT_ENROLLMENT_TOKEN=          only if the installers were built with one
 # TT_REQUIRE_APPROVAL=true      approve each new PC on the dashboard
 ```
@@ -168,7 +174,8 @@ curl http://localhost:3000/healthz
 ```
 
 This should print a short JSON answer containing `"ok":true`. Then open `http://192.168.2.5:3000` in a
-browser on another PC and sign in with the admin password.
+browser on another PC. The first time, it asks for the setup code and a new admin password. The
+code is in the log: `sudo journalctl -u tokentally | grep -A1 'setup code'`.
 
 ### Logs
 
@@ -200,15 +207,13 @@ is ready to use; it reads the settings from `server.env` next to it.
    cd ~/tokentally-server
    ```
 
-3. Create `server.env` with this content (change the password), and make it private with
-   `chmod 600 server.env`:
+3. Create `server.env` with this content, and make it private with `chmod 600 server.env`:
 
    ```ini
    PORT=3001
    TT_DB=./data/tokentally.db
    TT_BACKUP_DIR=./data/backups
    TT_UPDATES_DIR=./data/updates
-   TT_ADMIN_PASSWORD=change-me-to-a-long-password
    ```
 
 4. Start it, and make it start at boot:
@@ -220,6 +225,8 @@ is ready to use; it reads the settings from `server.env` next to it.
    ```
 
 5. Open the port: `sudo ufw allow 3001/tcp`
+6. Get the setup code with `pm2 logs tokentally --lines 30`, open `http://<server IP>:3001`, and
+   set the admin password.
 
 `pm2 status` shows it, `pm2 logs tokentally` follows the log, and `pm2 restart tokentally`
 restarts it after a change to `server.env` or the program files. The server listens on every
@@ -246,9 +253,8 @@ your data survives upgrades. It runs as an unprivileged user and has a health ch
 docker run -d --name tokentally --restart unless-stopped \
   -p 3000:3000 \
   -v tokentally-data:/data \
-  -e TT_ADMIN_PASSWORD='change-me-to-a-long-password' \
-  -e TT_VIEWER_PASSWORD='another-long-password' \
   ghcr.io/<owner>/tokentally-server:latest
+docker logs tokentally | grep -A1 'setup code'   # for the Set admin password screen
 ```
 
 ### Docker Compose
@@ -264,7 +270,7 @@ services:
       - "3000:3000"
     volumes:
       - tokentally-data:/data
-    env_file: server.env   # TT_ADMIN_PASSWORD=..., TT_VIEWER_PASSWORD=...
+    env_file: server.env   # optional settings, e.g. TT_ENROLLMENT_TOKEN=...
 volumes:
   tokentally-data:
 ```
@@ -297,9 +303,7 @@ nssm set TokenTally AppEnvironmentExtra ^
   PORT=3000 ^
   TT_DB=C:\TokenTally\data\tokentally.db ^
   TT_BACKUP_DIR=C:\TokenTally\data\backups ^
-  TT_UPDATES_DIR=C:\TokenTally\data\updates ^
-  TT_ADMIN_PASSWORD=change-me-to-a-long-password ^
-  TT_VIEWER_PASSWORD=another-long-password
+  TT_UPDATES_DIR=C:\TokenTally\data\updates
 nssm set TokenTally AppStdout C:\TokenTally\data\server.log
 nssm set TokenTally AppStderr C:\TokenTally\data\server.log
 nssm set TokenTally AppRotateFiles 1
@@ -346,7 +350,6 @@ To see or change settings later, run `nssm edit TokenTally`.
     <key>TT_DB</key><string>/usr/local/var/tokentally/tokentally.db</string>
     <key>TT_BACKUP_DIR</key><string>/usr/local/var/tokentally/backups</string>
     <key>TT_UPDATES_DIR</key><string>/usr/local/var/tokentally/updates</string>
-    <key>TT_ADMIN_PASSWORD</key><string>change-me-to-a-long-password</string>
   </dict>
   <key>UserName</key><string>_tokentally</string>
   <key>RunAtLoad</key><true/>
@@ -376,8 +379,8 @@ All settings are environment variables. `.env.example` in the release lists them
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TT_ADMIN_PASSWORD` | (required) | Admin password, 12+ characters |
-| `TT_VIEWER_PASSWORD` | none | Read-only password, 12+ characters, different from the admin one |
+| `TT_ADMIN_PASSWORD` | none | Only to start with a known admin password (12+ characters). Hashed into the database on the first start, then ignored. Normally set on the dashboard instead. |
+| `TT_VIEWER_PASSWORD` | none | The same for the read-only password |
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Where the server listens |
 | `TT_DB` | `./data/tokentally.db` | The database file. Its folder is created if missing. |
 | `TT_BACKUP_DIR` | none (no backups) | Folder for daily backups. **Set this.** |

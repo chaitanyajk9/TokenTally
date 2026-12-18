@@ -10,10 +10,11 @@ extension) and serves the dashboard.
 ## Run it
 
 ```bash
-TT_ADMIN_PASSWORD='a long admin password' npm start
+npm start
 ```
 
-Then open <http://localhost:3000>. The database is created at `./data/tokentally.db`.
+Then open <http://localhost:3000> and set the admin password. The setup code it asks for is
+printed by the server. Forgot the password later? `npm run reset-password`. The database is created at `./data/tokentally.db`.
 
 For a real deployment (systemd, Docker, Windows service, launchd, HTTPS, backups, upgrades), see
 [docs/DEPLOY-SERVER.md](../docs/DEPLOY-SERVER.md). For every setting, see `.env.example` in the

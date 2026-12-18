@@ -12,6 +12,7 @@
  *   #team        every developer and their PCs: usage, health, problems;
  *                admins also pause or resume, approve, block, log out, remove
  *   #audit       every admin action and its result
+ *   #settings    change the admin password; set or turn off the viewer one (admin)
  *
  * Access comes from a login session (cookie). Every POST carries the
  * session's CSRF token. A developer opening their own view from the tray sees
@@ -1096,11 +1097,13 @@ function renderUsage(data) {
 const admin = {
   team: { data: null, error: null, busy: false, message: null },
   audit: { data: null, error: null },
+  settings: { data: null, error: null, busy: false, message: null },
 };
 
 const ADMIN_SOURCES = {
   team: '/admin/team',
   audit: '/admin/audit?limit=300',
+  settings: '/admin/settings',
 };
 
 /** The Team page's search text and filter; kept across refreshes. */
@@ -1136,8 +1139,10 @@ async function loadAdminPage(page) {
  */
 function typing() {
   const active = document.activeElement;
-  if (active?.tagName === 'INPUT' && document.getElementById('app').contains(active)) return true;
-  return [...document.querySelectorAll('.pause-form input')].some((i) => i.value.trim() !== '');
+  const app = document.getElementById('app');
+  if (active?.tagName === 'INPUT' && app.contains(active)) return true;
+  // Something typed and left half-done (the search box keeps its text by itself).
+  return [...app.querySelectorAll('input:not([type=search])')].some((i) => i.value !== '');
 }
 
 function osName(platform) {
@@ -1608,6 +1613,12 @@ function renderTeam(data) {
 const AUDIT_LABELS = {
   login: 'Logged in',
   'login.failed': 'Failed login',
+  setup: 'Set the first admin password',
+  'setup.failed': 'Wrong setup code',
+  'password.admin': 'Changed admin password',
+  'password.viewer': 'Set viewer password',
+  'password.viewer.removed': 'Turned off viewer login',
+  'password.reset': 'Reset admin password (server)',
   'developer.pause': 'Paused developer',
   'developer.resume': 'Resumed developer',
   'device.logout': 'Logged out PC',
@@ -1661,6 +1672,129 @@ function renderAudit() {
   return [section('Audit log', 'The latest 300 entries, newest first.', table)];
 }
 
+// ---------------------------------------------------------------- Settings page
+
+/** Change the admin password; set, change or turn off the viewer password. */
+async function settingsAction(run, success, form) {
+  const c = admin.settings;
+  if (c.busy) return;
+  c.busy = true;
+  c.message = null;
+  try {
+    const result = await run();
+    if (result?.passwords) c.data = { passwords: result.passwords };
+    c.message = { tone: 'ok', text: success };
+    form?.reset();
+  } catch (err) {
+    c.message = { tone: 'warn', text: String(err.message ?? err) };
+  }
+  c.busy = false;
+  render();
+}
+
+function changedLabel(info) {
+  if (!info?.set) return 'Not set';
+  const by = info.updatedBy === 'server.env' ? 'moved from server.env' : `by ${info.updatedBy ?? DASH}`;
+  return `Last changed ${ago(info.updatedAt)}, ${by}`;
+}
+
+function field(label, name, autocomplete) {
+  const id = `settings-${name}-${Math.random().toString(36).slice(2, 8)}`;
+  return [
+    el('label', { for: id, text: label }),
+    el('input', { id, name, type: 'password', autocomplete, minlength: name === 'current' ? null : '12', required: true }),
+  ];
+}
+
+function passwordForm(role, submitText, withCurrent) {
+  const form = el(
+    'form',
+    {
+      onsubmit: (event) => {
+        event.preventDefault();
+        const f = event.target;
+        if (f.password.value !== f.confirm.value) {
+          admin.settings.message = { tone: 'warn', text: 'The two new passwords are not the same.' };
+          render();
+          return;
+        }
+        settingsAction(
+          () =>
+            postJson('/admin/settings/password', {
+              role,
+              current: withCurrent ? f.current.value : undefined,
+              password: f.password.value,
+            }),
+          role === 'admin'
+            ? 'The admin password is changed. Anyone else logged in as admin was signed out.'
+            : 'The viewer password is set. Anyone logged in with the old one was signed out.',
+          f,
+        );
+      },
+    },
+    [
+      ...(withCurrent ? field('Current admin password', 'current', 'current-password') : []),
+      ...field('New password', 'password', 'new-password'),
+      ...field('Type it again', 'confirm', 'new-password'),
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn', type: 'submit', disabled: admin.settings.busy, text: submitText }),
+      ]),
+    ],
+  );
+  return form;
+}
+
+function renderSettings() {
+  const wait = loadingOr('settings', 'the settings');
+  if (wait) return [wait];
+  const { passwords } = admin.settings.data;
+  const message = admin.settings.message;
+
+  const adminCard = el('div', { class: 'settings-card' }, [
+    el('h3', { text: 'Admin password' }),
+    el('p', { class: 'hint', text: `Full access: the Team controls and these settings. ${changedLabel(passwords.admin)}.` }),
+    passwordForm('admin', 'Change admin password', true),
+  ]);
+
+  const viewerCard = el('div', { class: 'settings-card' }, [
+    el('h3', {}, [
+      'Viewer password',
+      passwords.viewer.set
+        ? el('span', { class: 'pill ok', text: 'On' })
+        : el('span', { class: 'pill', text: 'Off' }),
+    ]),
+    el('p', {
+      class: 'hint',
+      text: `Read-only: sees Live, Usage, Team and Audit, but cannot pause, log out or change anything. ${changedLabel(passwords.viewer)}.`,
+    }),
+    passwordForm('viewer', passwords.viewer.set ? 'Change viewer password' : 'Turn on viewer login', false),
+    passwords.viewer.set
+      ? el('div', { class: 'row' }, [
+          el('button', {
+            class: 'btn small ghost-danger',
+            type: 'button',
+            disabled: admin.settings.busy,
+            text: 'Turn off viewer login',
+            onclick: () => {
+              if (window.confirm('Turn off the viewer login?\n\nAnyone logged in with it is signed out.')) {
+                settingsAction(() => postJson('/admin/settings/viewer/remove'), 'The viewer login is turned off.');
+              }
+            },
+          }),
+        ])
+      : null,
+  ]);
+
+  return [
+    message ? el('div', { class: `notice ${message.tone}` }, [message.text]) : null,
+    section(
+      'Passwords',
+      'Passwords are stored only as salted scrypt hashes, never as text. Forgot the admin password? On the server run "npm run reset-password", then open the dashboard to set a new one.',
+      el('div', { class: 'settings-grid' }, [adminCard, viewerCard]),
+    ),
+  ];
+}
+
 // ---------------------------------------------------------------- shell
 
 const PAGES = {
@@ -1668,16 +1802,20 @@ const PAGES = {
   usage: renderUsage,
   team: renderTeam,
   audit: renderAudit,
+  settings: renderSettings,
 };
 
 /** Pages a developer's own view does not show. */
-const STAFF_ONLY = new Set(['team', 'audit']);
+const STAFF_ONLY = new Set(['team', 'audit', 'settings']);
+/** Pages only an admin sees (the server refuses the data to anyone else). */
+const ADMIN_ONLY = new Set(['settings']);
 
 /** Links to pages that were merged into the Team page still work. */
 const OLD_PAGES = { developers: 'team', pcs: 'team', controls: 'team', projects: 'live' };
 
 function allowed(page) {
-  return !(auth.role === 'developer' && STAFF_ONLY.has(page));
+  if (auth.role === 'developer' && STAFF_ONLY.has(page)) return false;
+  return !(auth.role !== 'admin' && ADMIN_ONLY.has(page));
 }
 
 /** Reads the page, and on the usage page its filter, from the hash. */

@@ -2,6 +2,21 @@
 
 All notable changes are listed here. Versions follow semantic versioning.
 
+## 0.1.3 (2026-12-18)
+
+- Dashboard passwords are set on the dashboard. A new server shows a "Set
+  admin password" screen the first time it is opened; it asks for a one-time
+  setup code that the server prints in its log, so nobody else on the
+  network can claim it first. A new admin-only Settings page changes the
+  admin password (the current one is needed) and turns the viewer login on,
+  changes it or turns it off. Others using a changed password are signed out.
+- Passwords are stored in the database only as salted scrypt hashes (schema
+  v6). `TT_ADMIN_PASSWORD` and `TT_VIEWER_PASSWORD` are no longer required:
+  on an existing server they are hashed into the database on the first
+  start, and can then be removed from `server.env`. Everyone is signed out
+  once by the upgrade.
+- `npm run reset-password` on the server, for a forgotten admin password.
+
 ## 0.1.2 (2026-12-18)
 
 - The dashboard's Developers, PCs and Controls pages are now one **Team**

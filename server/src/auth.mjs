@@ -33,10 +33,9 @@ export function bearerToken(req) {
 }
 
 /**
- * Constant-time comparison for the admin password and enrolment token.
- *
- * Both are shared secrets compared on every request, so an early-exit string
- * comparison would be a timing oracle.
+ * Constant-time comparison for the enrolment token, a shared secret compared
+ * on every registration, where an early-exit comparison would be a timing
+ * oracle. (Dashboard passwords are scrypt hashes, see passwords.mjs.)
  */
 export function secretMatches(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;

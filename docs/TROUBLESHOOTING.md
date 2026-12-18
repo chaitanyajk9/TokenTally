@@ -215,7 +215,7 @@ Look at its log (see [Where the logs are](#where-the-logs-are)). The usual messa
 
 | Message | Fix |
 |---|---|
-| `TT_ADMIN_PASSWORD must be set to at least 12 characters` | Set it in the settings file. |
+| `TT_ADMIN_PASSWORD must be at least 12 characters` | Make it longer, or remove it: the admin password can be set on the dashboard. |
 | `TT_VIEWER_PASSWORD must differ from TT_ADMIN_PASSWORD` | Choose a different viewer password. |
 | `EADDRINUSE` | Another program uses the port. Stop it, or set `PORT`. |
 | `No such built-in module: node:sqlite` or a syntax error | Node.js is too old. Install 22.13 or newer. |

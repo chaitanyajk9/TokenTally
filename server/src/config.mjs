@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { MIN_PASSWORD } from './passwords.mjs';
 
 /**
  * Runtime configuration from environment variables (see .env.example and
@@ -8,7 +9,6 @@ import * as path from 'node:path';
  * that ran the old server can switch binaries before renaming its variables.
  */
 
-const MIN_PASSWORD = 12;
 
 function pick(env, name, legacy, fallback = '') {
   const value = env[name] ?? (legacy ? env[legacy] : undefined);
@@ -46,11 +46,11 @@ export function loadConfig(env = process.env) {
   if (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535) {
     throw new Error(`PORT "${env.PORT}" is not a valid port number.`);
   }
-  if (config.adminPassword.length < MIN_PASSWORD) {
-    throw new Error(
-      `TT_ADMIN_PASSWORD must be set to at least ${MIN_PASSWORD} characters. ` +
-        'Refusing to start with a weakly protected dashboard.',
-    );
+  // Both are optional: the admin password is normally chosen on the
+  // dashboard's setup screen. When set, they are hashed into the database the
+  // first time the server starts (passwords.mjs) and not used after that.
+  if (config.adminPassword && config.adminPassword.length < MIN_PASSWORD) {
+    throw new Error(`TT_ADMIN_PASSWORD must be at least ${MIN_PASSWORD} characters, or left out.`);
   }
   if (config.viewerPassword) {
     if (config.viewerPassword.length < MIN_PASSWORD) {
@@ -66,11 +66,11 @@ export function loadConfig(env = process.env) {
   return config;
 }
 
-export const ENV_HELP = `Required environment variables:
-  TT_ADMIN_PASSWORD     dashboard admin password, at least ${MIN_PASSWORD} characters
-Optional:
+export const ENV_HELP = `Environment variables (all optional):
   PORT (3000)  HOST (0.0.0.0)  TT_DB (./data/tokentally.db)
-  TT_VIEWER_PASSWORD    read-only dashboard password, at least ${MIN_PASSWORD} characters
+  TT_ADMIN_PASSWORD     only to start with a known admin password; normally it is
+                        set on the dashboard's setup screen (at least ${MIN_PASSWORD} characters)
+  TT_VIEWER_PASSWORD    the same for the read-only login
   TT_ENROLLMENT_TOKEN   shared secret PCs must send to register
   TT_REQUIRE_APPROVAL   "true" to approve each PC by hand
   TT_BASE_PATH (/api)   prefix of the legacy extension API

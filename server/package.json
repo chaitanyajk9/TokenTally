@@ -13,7 +13,8 @@
     "dev": "node --disable-warning=ExperimentalWarning --watch src/index.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\"",
     "import": "node --disable-warning=ExperimentalWarning scripts/import.mjs",
-    "init-db": "node --disable-warning=ExperimentalWarning -e \"import('./src/db.mjs').then(m=>{m.openDatabase();console.log('Database initialised.')})\""
+    "init-db": "node --disable-warning=ExperimentalWarning -e \"import('./src/db.mjs').then(m=>{m.openDatabase();console.log('Database initialised.')})\"",
+    "reset-password": "node --disable-warning=ExperimentalWarning scripts/reset-password.mjs"
   },
   "dependencies": {}
 }

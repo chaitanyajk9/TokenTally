@@ -485,12 +485,15 @@ UPDATE sessions SET workspace = NULL, git_branch = NULL;  -- the columns stay, u
 DROP INDEX IF EXISTS idx_sessions_workspace;
 ```
 
+**Version 6** (2026-12-18) adds `settings (key PRIMARY KEY, value, updated_at, updated_by)` for
+the dashboard password hashes and the session key.
+
 - `usage_slots.models` currently holds a JSON array. New rows store a `{name: count}` object, and
   readers (`rowModel`) accept both forms.
 - The **import** (`npm run import -- /path/to/claudewatch.db`):
   1. Refuses if the target database already holds devices.
   2. Copies the source with `VACUUM INTO` (consistent even while ClaudeWatch is running).
-  3. Opens it, which runs migrations v0→v5.
+  3. Opens it, which runs migrations v0→v6.
   4. Prints the counts.
 
   The source file is opened read-only and never modified.
@@ -519,8 +522,9 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 ### Web
 | Path | Role |
 |---|---|
-| `GET /login`, `POST /auth/login {password}`, `POST /auth/logout`, `GET /auth/me` | The password decides the role. `/auth/me` returns `{role, csrfToken}`. |
-| `GET /` + static dashboard | Any logged-in role; otherwise a redirect to `/login` |
+| `GET /login`, `POST /auth/login {password}`, `POST /auth/logout`, `GET /auth/me` | The password decides the role. `/auth/me` returns `{role, csrfToken}`. Login answers 409 until an admin password exists. |
+| `GET /setup`, `POST /auth/setup {code, password}` | None. Only while no admin password is stored; the code is printed in the server log. Afterwards `/setup` redirects to `/login` and the POST answers 409. |
+| `GET /` + static dashboard | Any logged-in role; otherwise a redirect to `/login` (or `/setup` before the first password) |
 | `GET /admin/dashboard` (Live and Usage, as in ClaudeWatch) | viewer+ |
 | `GET /admin/team` (developers with pause state and PCs with health, for the Team page) | viewer+ |
 | `GET /admin/pcs` | viewer+ |
@@ -529,20 +533,28 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 | `POST /admin/developers/pause {developer, message}`, `POST /admin/developers/resume {developer}` | admin |
 | `POST /admin/devices/{id} {action: logout\|forget\|approve\|reject\|revoke\|setDeveloper}` | admin |
 | `GET /admin/export`, `GET /admin/export.csv` | viewer+ |
+| `GET /admin/settings`, `POST /admin/settings/password {role, current?, password}`, `POST /admin/settings/viewer/remove` | admin. Changing the admin password needs the current one. |
 | `GET /healthz` | None. Returns `{ok, db, version, uptimeS}`, and 503 if the DB check fails. |
 | `GET /updates/latest.json`, `GET /updates/<file>` | None. Served from `TT_UPDATES_DIR` with a containment check. |
 
 ### Security
 - **Cookie:** `tt_session`, HttpOnly, SameSite=Strict, `Secure` when the request is HTTPS
   (directly or via `TT_TRUST_PROXY`). It lasts 12 h, sliding. The database stores only an
-  HMAC-SHA-256 of the cookie, keyed by a hash of the current passwords, so changing a password and
-  restarting signs every session out.
+  HMAC-SHA-256 of the cookie, keyed by a random key in `settings`. Changing a password deletes
+  the other sessions of that role.
+- **Passwords** *(changed 2026-12-18)*: set on the dashboard, not in the environment. Stored in
+  `settings` as `scrypt$16384$8$1$salt$hash` (16-byte salt, 32-byte key, constant-time check).
+  The first admin password needs a one-time setup code (8 characters from a 32-letter alphabet,
+  in memory only, printed in the server log), so whoever reaches the dashboard first on the LAN
+  cannot claim it. `npm run reset-password` deletes the admin password and every session.
+  `TT_ADMIN_PASSWORD` / `TT_VIEWER_PASSWORD`, when set, are hashed into an empty `settings` on
+  start and ignored afterwards.
 - **CSRF:** every POST under `/admin` and `/auth` requires the `x-csrf-token` header to match the
   session's token, **and** an `Origin` header matching the server's host.
 - **Login rate limit:** 5 failures per 15 minutes per IP (the real client IP comes from
   `X-Forwarded-For` only when `TT_TRUST_PROXY=true`). Password comparisons are constant-time.
-- **Startup checks:** `TT_ADMIN_PASSWORD` must be ≥ 12 characters, or the server refuses to start.
-  `TT_VIEWER_PASSWORD`, if set, must be ≥ 12 and differ from the admin password.
+- **Startup checks:** `TT_ADMIN_PASSWORD` / `TT_VIEWER_PASSWORD`, if set, must be ≥ 12 characters
+  and differ. Passwords set on the dashboard must be ≥ 12 characters and differ too.
 - **CSP:** ClaudeWatch's strict CSP (no inline script or style) is kept, and the login page is a
   static file like the rest.
 - **Logs:** never include request bodies, Authorization headers or cookies.

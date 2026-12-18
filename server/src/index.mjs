@@ -27,11 +27,16 @@ import {
   handleLogin,
   handleLogout,
   handleMe,
+  handleRemoveViewer,
   handleSelfLink,
+  handleSetPassword,
+  handleSettings,
+  handleSetup,
   pruneWebSessions,
   readWebSession,
   requireRole,
 } from './web.mjs';
+import { adoptEnvPasswords, passwordStatus, setupCode, setupNeeded } from './passwords.mjs';
 import { usageByDeveloper, overview } from './queries.mjs';
 import {
   handleAgentEvents,
@@ -56,7 +61,7 @@ export const VERSION = JSON.parse(
 ).version;
 
 /** Dashboard files anyone may load: the login page and what it needs. */
-const PUBLIC_FILES = new Set(['/login.html', '/login.js', '/styles.css']);
+const PUBLIC_FILES = new Set(['/login.html', '/login.js', '/setup.js', '/styles.css']);
 
 /**
  * This machine's non-loopback IPv4 addresses, most likely-useful first.
@@ -85,6 +90,9 @@ export function createServer(ctx) {
   const { config } = ctx;
   ctx.loginLimiter ??= new RateLimiter(5, 15 * 60_000);
   ctx.startedAt ??= Date.now();
+  // TT_ADMIN_PASSWORD / TT_VIEWER_PASSWORD from an older setup move into the
+  // database once; every request waits for that.
+  ctx.passwordsReady ??= adoptEnvPasswords(ctx.db, config);
   const legacy = config.basePath.replace(/\/+$/, '');
 
   /** Routes that need a dashboard login: [method, path, minimum role, handler]. */
@@ -98,6 +106,9 @@ export function createServer(ctx) {
     ['GET', '/admin/audit', 'viewer', (req, res, url) => handleAudit(ctx, req, res, url)],
     ['GET', '/admin/controls', 'admin', (req, res) => handleControls(ctx, req, res)],
     ['POST', '/admin/developers/policy', 'admin', (req, res, url, s) => handleDeveloperPolicy(ctx, req, res, s)],
+    ['GET', '/admin/settings', 'admin', (req, res) => handleSettings(ctx, req, res)],
+    ['POST', '/admin/settings/password', 'admin', (req, res, url, s) => handleSetPassword(ctx, req, res, s)],
+    ['POST', '/admin/settings/viewer/remove', 'admin', (req, res, url, s) => handleRemoveViewer(ctx, req, res, s)],
   ];
 
   return http.createServer(async (req, res) => {
@@ -120,6 +131,7 @@ export function createServer(ctx) {
     };
 
     try {
+      await ctx.passwordsReady;
       // ---- Monitoring ----------------------------------------------------
       if (route === '/healthz' || route === '/health' || route === `${legacy}/health`) {
         let dbOk = false;
@@ -195,6 +207,10 @@ export function createServer(ctx) {
         await handleLogin(ctx, req, res);
         return log(res.statusCode);
       }
+      if (route === '/auth/setup' && method === 'POST') {
+        await handleSetup(ctx, req, res);
+        return log(res.statusCode);
+      }
       if (route === '/auth/logout' && method === 'POST') {
         handleLogout(ctx, req, res);
         return log(res.statusCode);
@@ -227,7 +243,22 @@ export function createServer(ctx) {
 
       // ---- Dashboard pages -------------------------------------------------
       if (method === 'GET' && !route.startsWith('/admin') && !route.startsWith('/api')) {
+        // Until an admin password exists, every page leads to the setup screen.
+        const firstRun = setupNeeded(ctx.db);
+        if (route === '/setup') {
+          if (!firstRun) {
+            redirect(res, '/login');
+            return log(302);
+          }
+          setupCode(ctx); // made now and written to the log, if not already
+          serveFile(res, PUBLIC_DIR, 'setup.html');
+          return log(res.statusCode);
+        }
         if (route === '/login') {
+          if (firstRun) {
+            redirect(res, '/setup');
+            return log(302);
+          }
           serveFile(res, PUBLIC_DIR, 'login.html');
           return log(res.statusCode);
         }
@@ -236,7 +267,7 @@ export function createServer(ctx) {
           return log(res.statusCode);
         }
         if (!readWebSession(ctx, req)) {
-          redirect(res, '/login');
+          redirect(res, firstRun ? '/setup' : '/login');
           return log(302);
         }
         serveFile(res, PUBLIC_DIR, route === '/' ? 'index.html' : url.pathname);
@@ -296,7 +327,9 @@ export function start() {
     process.exit(1);
   });
 
-  server.listen(config.port, config.host, () => {
+  server.listen(config.port, config.host, async () => {
+    const adopted = await ctx.passwordsReady;
+    const passwords = passwordStatus(db);
     const addresses = lanAddresses();
     const lines = [
       '',
@@ -304,7 +337,8 @@ export function start() {
       `  Listening   ${config.host}:${config.port}`,
       `  Approval    ${config.requireApproval ? 'required (PCs start as pending)' : 'automatic'}`,
       `  Enrollment  ${config.enrollmentToken ? 'token required' : 'no token configured'}`,
-      `  Viewer      ${config.viewerPassword ? 'read-only login enabled' : 'not configured'}`,
+      `  Admin       ${passwords.admin.set ? 'password set' : 'not set yet: open the dashboard to set it'}`,
+      `  Viewer      ${passwords.viewer.set ? 'read-only login enabled' : 'not configured'}`,
       `  Database    ${path.resolve(config.db)}`,
       `  Backups     ${config.backupDir ? `${path.resolve(config.backupDir)} (keep ${config.backupKeepDays} days)` : 'off (set TT_BACKUP_DIR)'}`,
       `  Updates     ${config.updatesDir}`,
@@ -319,7 +353,22 @@ export function start() {
       }
       lines.push('');
     }
+    if (adopted.length > 0) {
+      lines.push(
+        `  The ${adopted.join(' and ')} password from the environment is now stored (hashed) in the`,
+        '  database. Change passwords on the dashboard\'s Settings page; TT_ADMIN_PASSWORD and',
+        '  TT_VIEWER_PASSWORD are no longer used and can be removed from server.env.',
+        '',
+      );
+    } else if (config.adminPassword || config.viewerPassword) {
+      lines.push(
+        '  Note: TT_ADMIN_PASSWORD / TT_VIEWER_PASSWORD are ignored: the passwords stored in the',
+        '  database are used. Change them on the dashboard\'s Settings page.',
+        '',
+      );
+    }
     process.stdout.write(lines.join('\n'));
+    if (!passwords.admin.set) setupCode(ctx);
   });
 
   let stopping = false;

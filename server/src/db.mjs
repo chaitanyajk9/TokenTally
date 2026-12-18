@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { SETTINGS_DDL } from './passwords.mjs';
 
 /**
  * SQLite storage, using Node's built-in `node:sqlite`.
@@ -265,6 +266,11 @@ function migrate(db) {
       throw err;
     }
   }
+  // Version 6: dashboard passwords (scrypt hashes) and other server settings.
+  if (version < 6) {
+    db.exec(SETTINGS_DDL);
+    db.exec('PRAGMA user_version = 6');
+  }
 }
 
 /** Adds the columns a table lacks, so a migration can be re-run safely. */
@@ -336,7 +342,7 @@ export function initialise(db) {
   return db;
 }
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Test helper: a throwaway in-memory database. */
 export function openTestDatabase() {

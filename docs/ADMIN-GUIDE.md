@@ -25,14 +25,32 @@ Open the server address in a browser, for example `http://192.168.2.5:3000`.
 
 | Password | Can |
 |---|---|
-| Admin (`TT_ADMIN_PASSWORD`) | See everything, pause and resume, log PCs out, approve, block and remove PCs |
-| Viewer (`TT_VIEWER_PASSWORD`) | See every page except Controls. Change nothing. |
+| Admin | See everything, pause and resume, log PCs out, approve, block and remove PCs, change the passwords |
+| Viewer (optional) | See Live, Usage, Team and Audit, without the controls. Change nothing. |
 
 Developers have no dashboard access and nothing to click on their PCs: the agent runs in the
 background with no window after its one-time setup.
 
-To change a password, change it in the server's settings and restart the server. Everyone,
-including viewers and developers, is then signed out.
+### Passwords
+
+**The first time** the dashboard is opened, it shows **Set admin password**. Type the **setup
+code** from the server's log (with PM2: `pm2 logs tokentally --lines 30`) and choose a password of
+at least 12 characters. The code makes sure only someone who can see the server sets it.
+
+**To change them**, open **Settings** (admins only):
+
+- **Admin password:** type the current one and the new one twice. Anyone else logged in as admin
+  is signed out.
+- **Viewer password:** turn the viewer login on, change it, or turn it off. Anyone logged in with
+  the old viewer password is signed out.
+
+Passwords are stored only as salted scrypt hashes, never as text, so nobody can read them from the
+database. Every change is in the audit log.
+
+**Forgot the admin password?** On the server, in the server folder, run
+`npm run reset-password`. It removes the admin password and signs everyone out; the dashboard then
+shows the Set admin password screen again, with a new setup code in the server's log. Usage data
+and the viewer password are not touched.
 
 ---
 
@@ -44,6 +62,7 @@ including viewers and developers, is then signed out.
 | **Usage** | Tokens recorded per developer by week (Tuesday to Monday), month or all time, a ranking, and usage by model |
 | **Team** | One card per developer: whether they are working now, tokens today, this week and all time, and whether they are paused. Under it, each of their PCs with its health (see [PC health](#pc-health)), tokens and sessions. Admins also get the controls here: **Pause** and **Resume** per developer; **Approve**, **Block**, **Unblock**, **Log out** and **Remove** per PC. Viewers see the page without the controls. Search by name, or show only who is working now, who needs attention, or who is paused. |
 | **Audit** | Every admin action and its result |
+| **Settings** (admin) | Change the admin password; turn the viewer login on, change it or turn it off |
 
 TokenTally does not record which project or git branch anyone works on.
 

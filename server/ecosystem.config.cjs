@@ -4,8 +4,8 @@
 //   pm2 save && pm2 startup            start again after a reboot
 //
 // Settings come from server.env next to this file (KEY=value lines, as in
-// .env.example). It holds the passwords: keep it out of git (it is ignored)
-// and readable only by you: chmod 600 server.env
+// .env.example). Keep it out of git (it is ignored) and readable only by you:
+// chmod 600 server.env. Dashboard passwords are set on the dashboard itself.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,7 +13,7 @@ const path = require('node:path');
 function readEnvFile(file) {
   const env = {};
   if (!fs.existsSync(file)) {
-    throw new Error(`Missing ${file}. Create it with at least TT_ADMIN_PASSWORD=... (see .env.example).`);
+    throw new Error(`Missing ${file}. Create it with at least PORT=3001 (see .env.example).`);
   }
   for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     const line = raw.trim();
