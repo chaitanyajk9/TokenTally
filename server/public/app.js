@@ -1172,6 +1172,32 @@ function hookPill(pc) {
   return tone ? el('span', { class: `pill ${tone}`, text }) : el('span', { class: 'muted', text });
 }
 
+/** While a developer is paused: whether it holds on this PC. */
+const PAUSE_STATES = {
+  applied: ['Paused here', 'ok'],
+  waiting: ['Pause sent, waiting for the PC', 'warn'],
+  offline: ['Pause not delivered yet', 'warn'],
+  'not-applied': ['Pause not applied', 'err'],
+  used: ['Still used while paused', 'err'],
+  extension: ['Cannot pause (old extension)', 'err'],
+};
+
+function pauseLine(pc) {
+  const known = PAUSE_STATES[pc.pauseState];
+  if (!known) return null;
+  const [text, tone] = known;
+  const detail = pc.pauseState === 'used' && pc.usedWhilePausedAt ? ` · last use ${ago(pc.usedWhilePausedAt)}` : '';
+  return el('div', { class: 'pause-line' }, [el('span', { class: `pill ${tone}`, text: text + detail })]);
+}
+
+/** How far a developer's pause reaches: PCs where it holds, of those that count. */
+function pauseReach(dev) {
+  const pcs = dev.pcs.filter((pc) => pc.pauseState);
+  const applied = pcs.filter((pc) => pc.pauseState === 'applied').length;
+  const failing = pcs.filter((pc) => ['used', 'not-applied', 'extension'].includes(pc.pauseState)).length;
+  return { total: pcs.length, applied, failing };
+}
+
 function yesNo(value) {
   return value === null || value === undefined ? DASH : value ? 'Yes' : 'No';
 }
@@ -1352,7 +1378,7 @@ function pcRows(pc, use) {
       el('div', { class: 'muted small', text: client }),
       el('div', { class: 'muted small', text: pc.claudeCodeVersion ? `Claude Code ${pc.claudeCodeVersion}` : 'Claude Code version not reported' }),
     ]),
-    el('td', {}, [hookPill(pc)]),
+    el('td', {}, [hookPill(pc), pauseLine(pc)]),
     el('td', { text: yesNo(pc.loggedIn) }),
     el('td', { class: 'num', text: pc.queuedEvents ? num(pc.queuedEvents) : DASH }),
     el('td', { class: 'num strong', text: compact(use?.tokens ?? null) }),
@@ -1410,9 +1436,18 @@ function figure(value, label) {
 function pauseArea(dev) {
   const busy = admin.team.busy;
   if (dev.paused) {
-    return el('div', { class: 'pause-banner' }, [
+    const reach = pauseReach(dev);
+    const headline =
+      reach.total === 0
+        ? 'Paused: they have no PC that reports, so this takes effect on their next PC'
+        : reach.applied === reach.total
+          ? `Claude Code is paused on ${reach.total === 1 ? 'their PC' : `all ${reach.total} of their PCs`}`
+          : reach.failing
+            ? `Paused, but it is not working on ${reach.failing === reach.total ? (reach.total === 1 ? 'their PC' : `any of their ${reach.total} PCs`) : `${reach.failing} of ${reach.total} PCs`}: see below`
+            : `Paused on ${reach.applied} of ${reach.total} PCs; the others have not picked it up yet`;
+    return el('div', { class: `pause-banner${reach.failing ? ' failing' : ''}` }, [
       el('div', { class: 'grow' }, [
-        el('strong', { text: 'Claude Code is paused on all their PCs' }),
+        el('strong', { text: headline }),
         el('div', {
           class: 'small',
           text: `${dev.message ? `Message: “${dev.message}” · ` : ''}by ${dev.updatedBy ?? DASH} ${ago(dev.updatedAt)}`,

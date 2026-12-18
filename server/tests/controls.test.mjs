@@ -247,6 +247,49 @@ describe('controls', () => {
     await call('POST', '/admin/developers/policy', { developer: 'Ada', paused: false }, admin);
   });
 
+  test('use after a pause is flagged even when the PC reports it paused', async () => {
+    await call('POST', '/admin/developers/policy', { developer: 'Ada', paused: true }, admin);
+    const pausedAt = Date.now() - 40 * 60_000;
+    db.prepare(`UPDATE developer_policy SET updated_at = ? WHERE developer_key = 'ada'`).run(new Date(pausedAt).toISOString());
+    await heartbeat(ADA, { paused: true });
+    const pcOf = async (id) => (await call('GET', '/admin/team', null, viewer)).body.developers
+      .find((d) => d.developer.toLowerCase() === 'ada').pcs.find((p) => p.deviceId === id);
+    assert.equal((await pcOf(ADA)).pauseState, 'applied');
+
+    const slot = (lastAt) => {
+      const start = Math.floor(lastAt / 900_000) * 900_000;
+      db.prepare(
+        `INSERT INTO usage_slots (session_id, device_id, start, last_at, input_tokens, output_tokens,
+           cache_creation_tokens, cache_read_tokens, thinking_tokens, messages, models, updated_at)
+         VALUES (?, ?, ?, ?, 10, 10, 0, 0, 0, 1, '{}', ?)`,
+      ).run(`chat-${lastAt}`, ADA, new Date(start).toISOString(), new Date(lastAt).toISOString(), new Date().toISOString());
+    };
+    // A reply that was already running when the pause came finishes: not flagged.
+    slot(pausedAt + 2 * 60_000);
+    assert.equal((await pcOf(ADA)).pauseState, 'applied');
+
+    // A reply well after the pause: the pause is not working on this PC.
+    const usedAt = Date.now() - 3 * 60_000;
+    slot(usedAt);
+    const pc = await pcOf(ADA);
+    assert.equal(pc.pauseState, 'used');
+    assert.equal(pc.usedWhilePausedAt, new Date(usedAt).toISOString());
+    assert.ok(pc.problems.some((p) => /still used on this PC after the pause/.test(p)));
+
+    // Ada's other PC has not reported since the pause.
+    db.prepare(`UPDATE devices SET last_heartbeat_at = ? WHERE device_id = ?`).run(
+      new Date(pausedAt - 60 * 60_000).toISOString(),
+      ADA2,
+    );
+    const other = await pcOf(ADA2);
+    assert.equal(other.pauseState, 'offline');
+    assert.ok(other.warnings.some((w) => /not delivered/.test(w)));
+
+    await call('POST', '/admin/developers/policy', { developer: 'Ada', paused: false }, admin);
+    assert.equal((await pcOf(ADA)).pauseState, null);
+    db.prepare(`DELETE FROM usage_slots WHERE device_id = ?`).run(ADA);
+  });
+
   test('silent for two working days', () => {
     // 2026-12-17 is a Thursday.
     const thu = '2026-12-17T10:00:00';

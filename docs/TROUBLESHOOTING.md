@@ -161,7 +161,26 @@ If the hook keeps disappearing, consider [locked mode](ADMIN-GUIDE.md#locked-mod
 
 ## A pause is not applied, or someone is blocked by mistake
 
-**Pause not applied:**
+**Pause not applied, or "Still used while paused":**
+
+The Team page shows, under each PC's pause hook, whether the pause holds there. On a PC where it
+does not:
+
+- The agent must be running. `tokentally-agent status` on that PC says so; if it is not running,
+  start it (or sign out and in again). A PC whose agent is not running never hears of the pause.
+- Restart Claude Code on that PC (close the VS Code window or the terminal session and open it
+  again). Claude Code may read its hooks only when a session starts, so a session opened before
+  the agent was installed can run without the hook.
+- On that PC, check that `~/.claude/settings.json` (Windows: `%USERPROFILE%\.claude\settings.json`)
+  has a `UserPromptSubmit` hook running `tokentally-hook`, and does not set `"disableAllHooks": true`.
+  A project's own `.claude/settings.json` or `.claude/settings.local.json` can also set
+  `disableAllHooks`. [Locked mode](ADMIN-GUIDE.md#locked-mode) puts the hook where neither can
+  turn it off.
+- Test the hook by hand on that PC while the developer is paused: run
+  `tokentally-hook user-prompt-submit`. It should print "Paused by your manager." and exit with
+  code 2.
+
+Also check:
 
 - The PC must run the TokenTally agent, not the old extension.
 - The hook must be in place (see above). `tokentally-agent status` shows the hook as `ok`,

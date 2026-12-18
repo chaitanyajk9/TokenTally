@@ -20,6 +20,11 @@ import { policyFor } from './agentApi.mjs';
 const OFFLINE_MS = 3 * 60_000;
 /** After a pause or resume, how long a PC has to report it before it is flagged. */
 const POLICY_GRACE_MS = 3 * 60_000;
+/**
+ * A pause blocks new prompts; a reply already running finishes. Use this long
+ * after the pause means the pause is not working on that PC.
+ */
+const PAUSED_USE_GRACE_MS = 5 * 60_000;
 const BACKLOG_LIMIT = 1000;
 const MESSAGE_MAX = 300;
 
@@ -68,6 +73,51 @@ function commandsFor(db, deviceId) {
   };
 }
 
+/**
+ * The time of the last reply recorded on a PC after `afterIso`, or null. It
+ * comes from what the PC reported, so a PC whose agent is not running shows
+ * nothing here until the agent starts again.
+ */
+function lastUseAfter(db, deviceId, afterIso) {
+  // Slots start on 15-minute boundaries; one that started up to 15 minutes
+  // earlier can still hold a later reply.
+  const slotFrom = new Date(Date.parse(afterIso) - 15 * 60_000).toISOString();
+  const row = db
+    .prepare(
+      `SELECT MAX(t) AS t FROM (
+         SELECT MAX(last_at) AS t FROM usage_slots WHERE device_id = ? AND start >= ? AND last_at > ?
+         UNION ALL
+         SELECT MAX(at) AS t FROM usage_ledger WHERE device_id = ? AND at > ?)`,
+    )
+    .get(deviceId, slotFrom, afterIso, deviceId, afterIso);
+  return row?.t ?? null;
+}
+
+/**
+ * Whether a developer's pause is in force on one of their PCs:
+ *   applied      the agent reports it paused, and nothing was used since
+ *   used         Claude Code was used on this PC well after the pause
+ *   not-applied  the agent reported since the pause, and is not paused
+ *   waiting      the pause is new; the agent has not reported since
+ *   offline      the agent has not reported since the pause (PC off, or the agent is not running)
+ *   extension    the old extension cannot pause
+ * null when the developer is not paused, or the PC is blocked.
+ */
+function pauseStateOf(db, d, policy, now, agent, online) {
+  if (!policy.paused) return { state: null, usedAt: null };
+  if (!agent) return { state: 'extension', usedAt: null };
+  const changed = policy.updatedAt ? Date.parse(policy.updatedAt) : 0;
+  const usedAt = changed ? lastUseAfter(db, d.device_id, new Date(changed + PAUSED_USE_GRACE_MS).toISOString()) : null;
+  if (usedAt) return { state: 'used', usedAt };
+  const heard = d.last_heartbeat_at ? Date.parse(d.last_heartbeat_at) : 0;
+  if (heard > changed && d.paused_reported !== null && d.paused_reported !== undefined) {
+    if (d.paused_reported === 1) return { state: 'applied', usedAt: null };
+    if (heard - changed > POLICY_GRACE_MS) return { state: 'not-applied', usedAt: null };
+  }
+  if (!online) return { state: 'offline', usedAt: null };
+  return { state: now - changed > POLICY_GRACE_MS ? 'not-applied' : 'waiting', usedAt: null };
+}
+
 /** One row per PC with its health, and the problems that make it red. */
 export function pcHealth(db, now = new Date()) {
   const devices = db.prepare('SELECT * FROM devices ORDER BY developer_name COLLATE NOCASE, device_name COLLATE NOCASE').all();
@@ -79,6 +129,7 @@ export function pcHealth(db, now = new Date()) {
     const agent = d.client_kind === 'agent';
     const { pendingLogout, lastLogout } = commandsFor(db, d.device_id);
     const blocked = d.status === 'rejected' || d.status === 'revoked';
+    const pause = blocked ? { state: null, usedAt: null } : pauseStateOf(db, d, policy, now, agent, online);
 
     const problems = [];
     const warnings = [];
@@ -91,13 +142,17 @@ export function pcHealth(db, now = new Date()) {
       if (agent && d.hook_status === 'repaired') warnings.push('Pause hook was removed and put back');
       if ((d.dropped_events ?? 0) > 0) problems.push(`${d.dropped_events} events lost (queue full)`);
       if ((d.queued_events ?? 0) > BACKLOG_LIMIT) problems.push(`${d.queued_events} events waiting to be sent`);
-      if (policy.paused && !agent) problems.push('Paused, but this PC runs the old extension, which cannot pause');
-      if (agent && d.last_heartbeat_at && d.paused_reported !== null) {
+      if (pause.state === 'extension') problems.push('Paused, but this PC runs the old extension, which cannot pause');
+      if (pause.state === 'used') {
+        problems.push('Paused, but Claude Code was still used on this PC after the pause');
+      }
+      if (pause.state === 'not-applied') problems.push('Pause not applied on this PC');
+      if (pause.state === 'offline') {
+        warnings.push('Pause not delivered yet: the agent has not reported since (PC off, or the agent is not running)');
+      }
+      if (!policy.paused && agent && d.last_heartbeat_at && d.paused_reported === 1) {
         const changed = policy.updatedAt ? Date.parse(policy.updatedAt) : 0;
-        const reportedAfter = Date.parse(d.last_heartbeat_at) - changed > POLICY_GRACE_MS;
-        if (reportedAfter && Boolean(d.paused_reported) !== policy.paused) {
-          problems.push(policy.paused ? 'Pause not applied on this PC' : 'Resume not applied on this PC');
-        }
+        if (Date.parse(d.last_heartbeat_at) - changed > POLICY_GRACE_MS) problems.push('Resume not applied on this PC');
       }
       if (lastLogout && !lastLogout.ok && !pendingLogout) problems.push('Last log out failed');
     }
@@ -122,6 +177,8 @@ export function pcHealth(db, now = new Date()) {
       droppedEvents: d.dropped_events ?? 0,
       paused: policy.paused,
       pausedReported: d.paused_reported === null || d.paused_reported === undefined ? null : d.paused_reported === 1,
+      pauseState: pause.state,
+      usedWhilePausedAt: pause.usedAt,
       lastCollectedAt: d.last_collected_at,
       pendingLogout,
       lastLogout,

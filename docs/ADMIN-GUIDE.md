@@ -114,8 +114,16 @@ pause, click **Resume**. That also takes effect within about a minute.
 - The pause works through a hook in Claude Code's settings. A developer could remove it, but
   the agent puts it back within a minute, and the Team page shows "Pause hook was removed and put
   back". [Locked mode](#locked-mode) stops this entirely.
-- If a pause has not reached a PC after 3 minutes, the Team page shows "Pause not applied on this
-  PC".
+- A reply that is already running when you pause finishes; the pause blocks the next prompt.
+- The Team page shows whether the pause holds, not only that you set it. The banner says
+  "Claude Code is paused on all their PCs" only when every PC has reported it paused and no
+  usage was recorded after it. Each PC shows its own state under **Pause hook**: *Paused here*,
+  *Pause sent, waiting for the PC*, *Pause not delivered yet* (the PC has not reported since:
+  switched off, or the agent is not running), *Pause not applied*, or *Still used while paused*.
+- *Still used while paused* means a reply was recorded on that PC more than 5 minutes after the
+  pause. Check on that PC that the agent is running (`tokentally-agent status`), that the hook
+  is in place, and restart Claude Code there: a Claude Code window opened before the agent was
+  installed may not have the hook yet.
 
 ---
 
@@ -171,10 +179,12 @@ shows only those, and PCs waiting for approval. The problems are:
 | N events waiting to be sent | The PC is collecting but cannot send. Check its connection to the server. |
 | Paused, but this PC runs the old extension | Install the TokenTally agent on that PC. |
 | Pause / Resume not applied on this PC | The PC reported in but did not pick up the change. Check its version, and that it can reach the server. |
+| Paused, but Claude Code was still used on this PC after the pause | The pause is not working there. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-pause-is-not-applied-or-someone-is-blocked-by-mistake). |
 | Last log out failed | The detail is on the Audit page. Try again, or sign out by hand on the PC. |
 
-Warnings (yellow) need no action: "Waiting for approval", and "Pause hook was removed and put
-back".
+Warnings (yellow) need no action: "Waiting for approval", "Pause hook was removed and put
+back", and "Pause not delivered yet" (it arrives when the PC next reports; if the PC is on and
+in use, check that the agent is running).
 
 ---
 

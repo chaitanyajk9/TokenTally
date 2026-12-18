@@ -4,6 +4,13 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## 0.1.4 (2026-12-18)
 
+- The Team page no longer says "Claude Code is paused on all their PCs" just
+  because a pause was set. It now checks each PC: whether its agent reported
+  the pause, and whether Claude Code was still used there more than five
+  minutes after it. Each PC shows Paused here, Pause sent, Pause not
+  delivered yet, Pause not applied, Still used while paused, or Cannot pause
+  (old extension), and the banner says on how many PCs the pause holds.
+  "Still used while paused" is a problem and shows under Needs attention.
 - `npm run import -- claudewatch.db --merge` adds the usage history from the
   ClaudeWatch server to a server already in use. Claude Code deletes a chat's
   transcript 30 days after it was last used, so the agent only finds the last
