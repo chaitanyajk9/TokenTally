@@ -1,0 +1,260 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the installers and the server tarball and
+# attach them to a draft GitHub release. Then check the draft, publish it,
+# and run scripts/publish-update.sh on the server so PCs update.
+#
+# Repository VARIABLES (Settings > Secrets and variables > Actions):
+#   TT_SERVER_URL (required), TT_UPDATER_PUBKEY, TT_FAIL_CLOSED, TT_LOCKED_MODE,
+#   TT_LOCKED_HOOKS_ONLY, TT_ALLOW_QUIT, TT_POLICY_MAX_AGE_HOURS
+# Repository SECRETS (all optional):
+#   TT_ENROLLMENT_TOKEN, TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  prepare:
+    name: Check and create the draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Server address is set
+        env:
+          TT_SERVER_URL: ${{ vars.TT_SERVER_URL }}
+        run: |
+          if [ -z "$TT_SERVER_URL" ]; then
+            echo "::error::Set the repository variable TT_SERVER_URL (the agent's server address) and tag again."
+            exit 1
+          fi
+
+      - name: Versions match the tag
+        id: version
+        run: |
+          version="${TAG#v}"
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          tauri=$(node -p "require('./agent/src-tauri/tauri.conf.json').version")
+          server=$(node -p "require('./server/package.json').version")
+          echo "tag $version, Cargo.toml $cargo, tauri.conf.json $tauri, server $server"
+          if [ "$cargo" != "$version" ] || [ "$tauri" != "$version" ] || [ "$server" != "$version" ]; then
+            echo "::error::Set version $version in Cargo.toml, agent/src-tauri/tauri.conf.json and server/package.json."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "TokenTally $TAG" --notes "See CHANGELOG.md. Publish to PCs with scripts/publish-update.sh $TAG."
+
+  agent:
+    name: Agent (${{ matrix.name }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-22.04
+            bundles: deb
+            target: ""
+          - name: Windows
+            os: windows-latest
+            bundles: msi,nsis
+            target: ""
+          - name: macOS
+            os: macos-latest
+            bundles: app,dmg
+            target: universal-apple-darwin
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    env:
+      TT_SERVER_URL: ${{ vars.TT_SERVER_URL }}
+      TT_UPDATER_PUBKEY: ${{ vars.TT_UPDATER_PUBKEY }}
+      TT_FAIL_CLOSED: ${{ vars.TT_FAIL_CLOSED }}
+      TT_LOCKED_MODE: ${{ vars.TT_LOCKED_MODE }}
+      TT_LOCKED_HOOKS_ONLY: ${{ vars.TT_LOCKED_HOOKS_ONLY }}
+      TT_ALLOW_QUIT: ${{ vars.TT_ALLOW_QUIT }}
+      TT_POLICY_MAX_AGE_HOURS: ${{ vars.TT_POLICY_MAX_AGE_HOURS }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf \
+            libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: agent/ui/package-lock.json
+
+      - name: Build the agent UI
+        working-directory: agent/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      # The pause hook as its own small program (no window libraries), so
+      # Claude Code waits about a millisecond, not tens, before each prompt.
+      # Bundled next to the agent as a Tauri "external binary".
+      - name: Build the hook program
+        shell: bash
+        run: |
+          mkdir -p agent/src-tauri/binaries
+          if [ "$RUNNER_OS" = macOS ]; then
+            for t in aarch64-apple-darwin x86_64-apple-darwin; do
+              cargo build --release --locked -p tokentally-core --bin tokentally-hook --target "$t"
+            done
+            lipo -create -output agent/src-tauri/binaries/tokentally-hook-universal-apple-darwin \
+              target/aarch64-apple-darwin/release/tokentally-hook target/x86_64-apple-darwin/release/tokentally-hook
+          else
+            triple=$(rustc -vV | sed -n 's/^host: //p')
+            ext=""; if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+            cargo build --release --locked -p tokentally-core --bin tokentally-hook
+            cp "target/release/tokentally-hook$ext" "agent/src-tauri/binaries/tokentally-hook-$triple$ext"
+          fi
+
+      - name: Build the installers
+        shell: bash
+        working-directory: agent/ui
+        # Secrets only here: not in the steps that run npm packages' code.
+        env:
+          TAURI_APP_PATH: ../src-tauri
+          TT_ENROLLMENT_TOKEN: ${{ secrets.TT_ENROLLMENT_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          args=(--bundles "${{ matrix.bundles }}" --ci)
+          if [ -n "${{ matrix.target }}" ]; then args+=(--target "${{ matrix.target }}"); fi
+          # Update files (.sig) only when the signing key is available.
+          updater=false
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            updater=true
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no update files; PCs will not update themselves."
+          fi
+          config=$(node -e 'console.log(JSON.stringify({bundle:{externalBin:["binaries/tokentally-hook"],createUpdaterArtifacts:process.argv[1]==="true"}}))' "$updater")
+          args+=(--config "$config")
+          # Unsigned macOS builds: let the bundler skip signing cleanly.
+          if [ "$RUNNER_OS" = macOS ] && [ -z "$APPLE_CERTIFICATE" ]; then unset APPLE_SIGNING_IDENTITY; fi
+          npm run tauri -- build "${args[@]}"
+
+      - name: Collect the files
+        shell: bash
+        run: |
+          version="${{ needs.prepare.outputs.version }}"
+          base=target
+          if [ -n "${{ matrix.target }}" ]; then base="target/${{ matrix.target }}"; fi
+          bundle="$base/release/bundle"
+          mkdir -p dist
+          case "$RUNNER_OS" in
+            Linux)
+              cp "$bundle"/deb/*.deb dist/
+              cp "$bundle"/deb/*.deb.sig dist/ 2>/dev/null || true ;;
+            Windows)
+              cp "$bundle"/msi/*.msi dist/
+              cp "$bundle"/nsis/*-setup.exe dist/
+              cp "$bundle"/msi/*.msi.sig "$bundle"/nsis/*-setup.exe.sig dist/ 2>/dev/null || true ;;
+            macOS)
+              cp "$bundle"/dmg/*.dmg dist/
+              # A versioned name, so publishing a new release never swaps the
+              # package under an older manifest.
+              if [ -f "$bundle/macos/TokenTally.app.tar.gz" ]; then
+                cp "$bundle/macos/TokenTally.app.tar.gz" "dist/TokenTally_${version}_universal.app.tar.gz"
+                cp "$bundle/macos/TokenTally.app.tar.gz.sig" "dist/TokenTally_${version}_universal.app.tar.gz.sig"
+              fi ;;
+          esac
+          ls -l dist
+
+      - name: Attach to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  server:
+    name: Server tarball
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pack and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="tokentally-server-${{ needs.prepare.outputs.version }}"
+          mkdir -p "dist/$name"
+          cp -r server/package.json server/README.md server/src server/public server/scripts server/Dockerfile "dist/$name/"
+          cp .env.example scripts/publish-update.sh "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          gh release upload "$TAG" "dist/$name.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
+
+  finish:
+    name: Update manifest and checksums
+    needs: [prepare, agent, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write latest.json and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TT_SERVER_URL: ${{ vars.TT_SERVER_URL }}
+        run: |
+          mkdir assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
+          rm -f assets/latest.json assets/SHA256SUMS
+          node scripts/make-latest-json.mjs assets "${{ needs.prepare.outputs.version }}" "TokenTally $TAG"
+          files="assets/SHA256SUMS"
+          if [ -f assets/latest.json ]; then files="$files assets/latest.json"; fi
+          gh release upload "$TAG" $files --repo "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TokenTally
+Comment=Records Claude Code usage metadata for your team
+Exec=/usr/bin/tokentally-agent --minimized
+Icon=tokentally-agent
+Terminal=false
+X-GNOME-Autostart-enabled=true

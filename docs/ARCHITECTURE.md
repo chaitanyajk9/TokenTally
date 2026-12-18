@@ -60,7 +60,7 @@ listening port.
 Still to verify, at the milestone that needs it:
 - The macOS Keychain item name and how it changes when `CLAUDE_CONFIG_DIR` is set. Needs a real Mac (M4).
 - Whether exec-form hooks work on the oldest Claude Code version we support (M4).
-- Whether Tauri's updater can update a `.deb` install (M5; see 4.9).
+- ~~Whether Tauri's updater can update a `.deb` install~~: it can, with an administrator password (see 4.9).
 
 ---
 
@@ -241,9 +241,12 @@ quoting (F10):
 
 Hook behaviour (`policy.rs`, `cli::hook`):
 1. It **does not read stdin.** Stdin contains the prompt text, and rule 1 forbids reading it.
-2. It reads `policy.json` and nothing else: no network, no keychain, no async runtime. It is
-   dispatched before anything else in `main`. Measured: about 3 ms (the CI end-to-end job
-   measures the Tauri binary on each OS).
+2. It reads `policy.json` and nothing else: no network, no keychain, no async runtime.
+   Installers ship it as its own program, `tokentally-hook` (core crate, no window libraries),
+   next to the agent, and the entry points at it: about 1 ms per prompt, against about 40 ms for
+   the Tauri binary, which loads webkit and GTK even for the hook. Without it (development
+   builds) the entry runs `tokentally-agent hook …`, which dispatches the hook before anything
+   else in `main`.
 3. If the policy is paused and fresh (`now - fetchedAtMs < TT_POLICY_MAX_AGE_HOURS`): it prints
    `Paused by your manager. <message>` to stderr and exits 2, which blocks the prompt and shows
    the message.
@@ -306,16 +309,35 @@ Commands are executed at most once: the agent records completed command IDs in `
   - Repair Claude Code connection
   - About / privacy
   - Quit, only when built with `TT_ALLOW_QUIT`
-- **Autostart:** `tauri-plugin-autostart` is enabled after setup. On Linux headless installs, a
-  systemd user unit, `tokentally-agent.service`, is provided instead.
-- **Updates:** `tauri-plugin-updater` points at `<TT_SERVER_URL>/updates/latest.json`. The release
-  must set `createUpdaterArtifacts`. The updater consumes:
-  - macOS: `.app.tar.gz`
-  - Windows: the NSIS/MSI installer plus its `.sig`
-- **Linux caveat (to verify in M5):** Tauri's updater historically supports only AppImage on
-  Linux. If `.deb` self-update is not supported by the plugin version we pin, Linux PCs will get
-  an "update available" notice that opens the `.deb` download and updates through `apt`. We would
-  **not** ship an AppImage just for updates unless you want that.
+- **Autostart:**
+  - Windows and macOS: `tauri-plugin-autostart` registers "TokenTally" (HKCU Run key or a
+    LaunchAgent) with `--minimized` when setup is saved.
+  - Linux: the `.deb` installs `/etc/xdg/autostart/tokentally-agent.desktop`, which starts the
+    tray for everyone at login, so no per-person entry is made.
+  - `--minimized` keeps the window hidden unless setup is still needed.
+- **Updates** (`updates.rs`): `tauri-plugin-updater` reads `<TT_SERVER_URL>/updates/latest.json`.
+  - Its settings are added to the app's config at start (`Context::config_mut`), because they
+    depend on the build-time server address: the public key (`TT_UPDATER_PUBKEY`), the endpoint,
+    `requireSignedVersion: true` (a replayed manifest cannot downgrade), and permission to use
+    plain http when the server is http. Integrity comes from the signature, not the transport.
+  - Without `TT_UPDATER_PUBKEY` the build does not update itself.
+  - Checks run 2 minutes after start and every 6 hours.
+  - Windows (NSIS/MSI, passive mode) and macOS (`.app.tar.gz`) install automatically. The agent
+    is stopped first, so its state is saved, and the app restarts into the new version.
+  - Linux: the plugin (2.14) can install a `.deb`, but only through pkexec or sudo, which asks
+    for an administrator password. So the tray shows "Install update x.y.z…" and the person
+    chooses when. No AppImage is shipped.
+- **Release** (`.github/workflows/release.yml`): a `v*` tag builds the installers with the Tauri
+  CLI directly (no third-party release action), attaches them to a draft release, adds the
+  server tarball, then `scripts/make-latest-json.mjs` writes `latest.json` (URLs on the
+  company server) and `SHA256SUMS`. The admin runs `scripts/publish-update.sh vX.Y.Z` on the
+  server host to copy the signed packages into `TT_UPDATES_DIR`, `latest.json` last.
+- **Uninstall:** each installer runs `tokentally-agent uninstall-user` for the people on the PC:
+  the hook entry, the keychain token, the agent's data folder (named files only) and the
+  autostart entry are removed. The `.deb` does it in `prerm` for every user (the keyring only
+  when their session is running); NSIS in `NSIS_HOOK_PREUNINSTALL` (not during updates); the
+  MSI through a deferred, impersonated custom action (not during upgrades). On macOS the person
+  runs it before dragging the app to the bin (docs/INSTALL-AGENT.md).
 
 ---
 

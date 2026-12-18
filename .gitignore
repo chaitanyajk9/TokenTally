@@ -24,3 +24,5 @@ agent/src-tauri/gen/
 
 # test fixtures are small, generated databases
 !server/tests/fixtures/*.db
+# Release builds place the hook program here for bundling.
+agent/src-tauri/binaries/

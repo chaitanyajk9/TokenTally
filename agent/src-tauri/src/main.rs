@@ -5,6 +5,8 @@
 
 mod console;
 mod tray;
+mod uninstall;
+mod updates;
 
 use std::process::ExitCode;
 use tokentally_core::cli;
@@ -20,7 +22,8 @@ Usage:
   tokentally-agent status          show what the agent is doing
   tokentally-agent sync            collect and send once, then exit
   tokentally-agent repair-hook     put the pause hook back in Claude Code's settings
-  tokentally-agent remove-hook     take it out (used when uninstalling)
+  tokentally-agent remove-hook     take it out
+  tokentally-agent uninstall-user  remove the hook, token, data and autostart (uninstallers)
   tokentally-agent hook user-prompt-submit   run by Claude Code before each prompt
   tokentally-agent --version";
 
@@ -50,6 +53,7 @@ fn main() -> ExitCode {
                 "sync" => cli::sync(Box::new(Controls::for_this_program())),
                 "repair-hook" => cli::repair_hook(),
                 "remove-hook" => cli::remove_hook(),
+                "uninstall-user" => uninstall::run(),
                 "help" | "--help" | "-h" => {
                     println!("{USAGE}");
                     ExitCode::SUCCESS

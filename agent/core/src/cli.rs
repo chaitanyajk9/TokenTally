@@ -266,3 +266,59 @@ pub fn remove_hook() -> ExitCode {
 pub fn started_as_bare_hook() -> bool {
     std::env::var_os("CLAUDE_PROJECT_DIR").is_some() && !io::stdin().is_terminal()
 }
+
+/// The agent's own files, which `uninstall-user` deletes. Only these names
+/// are touched, so a data folder moved somewhere shared is never emptied.
+const DATA_ENTRIES: &[&str] = &[
+    "setup.json",
+    "collector.json",
+    "status.json",
+    "policy.json",
+    "control.json",
+    "device-id",
+    "queue",
+    "logs",
+    // Copies of Claude Code's settings.json, which can hold the person's own
+    // secrets in "env".
+    "backups",
+];
+
+/// Removes this person's TokenTally traces: the hook entry, the device token
+/// in the keychain and the agent's data. Returns what it did, line by line.
+/// Autostart entries are the tray app's (see src-tauri).
+pub fn uninstall_user() -> Vec<String> {
+    let mut done = Vec::new();
+    match crate::control::remove_now() {
+        Ok(message) => done.push(message),
+        Err(err) => done.push(format!("Hook: {err}")),
+    }
+    crate::secrets::TokenStore::new().clear();
+    done.push("Removed the device token from the keychain (if it was there).".into());
+    let data_dir = crate::paths::data_dir();
+    let mut removed = 0;
+    for name in DATA_ENTRIES {
+        let path = data_dir.join(name);
+        let result = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if result.is_ok() {
+            removed += 1;
+        }
+    }
+    // Leftover temporary files from interrupted writes are ours too.
+    if let Ok(entries) = std::fs::read_dir(&data_dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().contains(".tokentally-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(&data_dir); // only if now empty
+    done.push(format!(
+        "Removed {removed} item(s) from {}.",
+        data_dir.display()
+    ));
+    done
+}

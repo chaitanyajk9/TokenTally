@@ -160,12 +160,13 @@ try {
     if (!res.ok) throw new Error(`${p}: HTTP ${res.status} ${await res.text()}`);
     return res.json();
   };
+  let hookProgram = agentBin;
   // The hook as Claude Code runs it: no data-dir variable, the folder in the
   // arguments, the prompt on stdin (which it must not need).
   const hook = () => {
     const { TOKENTALLY_DATA_DIR: _drop, ...env } = agentEnv;
     void _drop;
-    return spawnSync(agentBin, ['hook', 'user-prompt-submit', '--data-dir', dataDir], {
+    return spawnSync(hookProgram, ['hook', 'user-prompt-submit', '--data-dir', dataDir], {
       env,
       input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: SECRETS[0] }),
       encoding: 'utf8',
@@ -200,8 +201,12 @@ try {
   // ---- the pause hook in Claude Code's settings ----
   const settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8'));
   const entry = settings.hooks?.UserPromptSubmit?.[0]?.hooks?.[0];
-  check(entry?.command === agentBin && entry?.args?.[0] === 'hook', 'sync installed the pause hook (exec form)');
+  // The small hook program next to the agent when it was built, else the agent.
+  const hookBin = path.join(path.dirname(agentBin), `tokentally-hook${process.platform === 'win32' ? '.exe' : ''}`);
+  const expected = fs.existsSync(hookBin) ? hookBin : agentBin;
+  check(entry?.command === expected && entry?.args?.[0] === 'hook', `sync installed the pause hook (exec form, ${path.basename(expected)})`);
   check(entry?.args?.includes(dataDir), 'the hook entry names the moved data folder');
+  hookProgram = entry?.command ?? agentBin;
 
   // ---- pause, resume ----
   let h = hook();

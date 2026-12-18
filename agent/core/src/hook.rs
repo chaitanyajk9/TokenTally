@@ -35,10 +35,26 @@ pub fn desired_entry(exe: &Path, data_dir_override: Option<&Path>) -> Value {
     })
 }
 
+/// The program the hook runs: `tokentally-hook` next to this program when it
+/// is installed (it starts in a few milliseconds), else this program itself.
+pub fn hook_program(this_exe: &Path) -> PathBuf {
+    let name = if cfg!(windows) {
+        "tokentally-hook.exe"
+    } else {
+        "tokentally-hook"
+    };
+    let sibling = this_exe.with_file_name(name);
+    if sibling.is_file() {
+        sibling
+    } else {
+        this_exe.to_path_buf()
+    }
+}
+
 /// The entry for the running program. The data folder is passed only when it
 /// was moved with TOKENTALLY_DATA_DIR, which Claude Code's hook would not see.
 pub fn entry_for_this_program() -> std::io::Result<Value> {
-    let exe = std::env::current_exe()?;
+    let exe = hook_program(&std::env::current_exe()?);
     let moved = std::env::var_os("TOKENTALLY_DATA_DIR")
         .filter(|d| !d.is_empty())
         .map(|_| crate::paths::data_dir());
@@ -67,7 +83,8 @@ pub fn is_ours(entry: &Value) -> bool {
         .and_then(Value::as_str)
         == Some("hook");
     // Exec form, or a shell-form command someone wrote by hand.
-    (program.starts_with("tokentally-agent") && args_hook)
+    ((program.starts_with("tokentally-agent") || program.starts_with("tokentally-hook"))
+        && args_hook)
         || (command.contains("tokentally-agent") && command.contains(" hook user-prompt-submit"))
 }
 

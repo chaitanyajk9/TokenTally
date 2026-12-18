@@ -15,6 +15,7 @@ const VARS: &[&str] = &[
     "TT_LOCKED_HOOKS_ONLY",
     "TT_ALLOW_QUIT",
     "TT_POLICY_MAX_AGE_HOURS",
+    "TT_UPDATER_PUBKEY",
 ];
 
 fn dotenv() -> HashMap<String, String> {

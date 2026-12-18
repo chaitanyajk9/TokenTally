@@ -26,6 +26,10 @@ pub const LOCKED_HOOKS_ONLY: bool = flag(env!("TT_LOCKED_HOOKS_ONLY"));
 /// Show Quit in the tray.
 pub const ALLOW_QUIT: bool = flag(env!("TT_ALLOW_QUIT"));
 
+/// Public key that update packages must be signed with (`tauri signer
+/// generate`). Empty: this build does not update itself.
+pub const UPDATER_PUBKEY: &str = env!("TT_UPDATER_PUBKEY");
+
 /// Hours after the last successful policy fetch before the hook stops trusting it.
 pub fn policy_max_age_hours() -> u64 {
     env!("TT_POLICY_MAX_AGE_HOURS").parse().unwrap_or(72)

@@ -4,6 +4,15 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## Unreleased
 
+- M5: installers and releases. A `v*` tag builds the .deb, .msi, NSIS .exe
+  and macOS .dmg (universal) and attaches them with the server tarball,
+  `latest.json` and `SHA256SUMS` to a draft release; a second workflow pushes
+  the server image to GHCR (amd64, arm64). Self-update from the company
+  server (`scripts/publish-update.sh`), signed and version-checked; Linux asks
+  before installing. Uninstalling removes the pause hook, the device token,
+  the agent's data and autostart for each person (`uninstall-user`). The .deb
+  starts the tray at login for everyone.
+
 - M4: admin controls. Pause and resume a developer on all their PCs, with a
   message; the agent keeps the policy in `policy.json` (polled every 30 s and
   on each heartbeat) and a Claude Code UserPromptSubmit hook, which is the

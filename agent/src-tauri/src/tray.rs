@@ -1,6 +1,7 @@
 //! The tray app: a tray icon with the agent's status, a small window for
 //! first-run setup and the privacy notice, and the agent on its own thread.
 
+use crate::updates;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +10,7 @@ use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 use tokentally_core::agent::SelfLinker;
 use tokentally_core::control::Controls;
@@ -70,6 +71,7 @@ struct AppState {
 struct TrayItems {
     headline: MenuItem<Wry>,
     today: MenuItem<Wry>,
+    update: Option<MenuItem<Wry>>,
 }
 
 #[derive(Serialize)]
@@ -124,6 +126,25 @@ fn restart_agent(state: &AppState) {
     }
 }
 
+fn stop_agent(app: &AppHandle) {
+    if let Some(mut runner) = app.state::<AppState>().runner.lock().unwrap().take() {
+        runner.stop();
+    }
+}
+
+fn start_agent(app: &AppHandle) {
+    restart_agent(&app.state::<AppState>());
+}
+
+/// "Check for updates" / "Install update …": checks, then installs.
+fn update_now(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (a, b) = (app.clone(), app.clone());
+        updates::install(app, move || stop_agent(&a), move || start_agent(&b)).await;
+    });
+}
+
 #[tauri::command]
 fn get_view(state: State<'_, AppState>) -> View {
     view(&state)
@@ -141,8 +162,10 @@ fn save_setup(
         .save(&paths::data_dir())
         .map_err(|e| format!("Could not save the setup: {e}"))?;
     // Start with the computer from now on, so usage is not missed.
-    if let Err(err) = app.autolaunch().enable() {
-        tracing::warn!("could not turn on start at login: {err}");
+    if !crate::uninstall::system_autostart() {
+        if let Err(err) = app.autolaunch().enable() {
+            tracing::warn!("could not turn on start at login: {err}");
+        }
     }
     restart_agent(&state);
     Ok(view(&state))
@@ -224,6 +247,18 @@ fn refresh_tray(app: &AppHandle) {
     let _ = items
         .today
         .set_text(if today.is_empty() { "—" } else { &today });
+    if let Some(item) = &items.update {
+        let available = app
+            .state::<updates::UpdateState>()
+            .available
+            .lock()
+            .unwrap()
+            .clone();
+        let _ = item.set_text(match available {
+            Some(version) => format!("Install update {version}…"),
+            None => "Check for updates".to_string(),
+        });
+    }
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(format!("TokenTally: {headline}")));
     }
@@ -247,6 +282,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![
         &headline, &today, &separator, &dashboard, &sync, &repair, &details,
     ];
+    let update = updates::endpoint()
+        .map(|_| MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>))
+        .transpose()?;
+    if let Some(update) = &update {
+        items.push(update);
+    }
     // Quit only when the build allows it: otherwise the agent keeps running
     // as long as the person is signed in (they can still see it in the tray).
     let quit = MenuItem::with_id(app, "quit", "Quit TokenTally", true, None::<&str>)?;
@@ -255,7 +296,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         items.push(&quit);
     }
     let menu = Menu::with_items(app, &items)?;
-    app.manage(TrayItems { headline, today });
+    app.manage(TrayItems {
+        headline,
+        today,
+        update: update.clone(),
+    });
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("TokenTally")
@@ -273,6 +318,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 });
             }
             "sync" => sync_now(app.state::<AppState>()),
+            "update" => update_now(app),
             "repair" => repair_hook(app.state::<AppState>()),
             "details" => show_window(app),
             "quit" => app.exit(0),
@@ -290,21 +336,32 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 /// still needed.
 pub fn run(minimized: bool) {
     cli::init_logging(&paths::data_dir(), cfg!(debug_assertions));
-    let result = tauri::Builder::default()
+    let mut context = tauri::generate_context!();
+    let updating = updates::configure(&mut context);
+    let mut builder = tauri::Builder::default();
+    if updating {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    let result = builder
         // A second launch shows the running instance's window instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_window(app)
         }))
-        .plugin(tauri_plugin_autostart::init(
-            MacosLauncher::LaunchAgent,
-            Some(vec!["--minimized"]),
-        ))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(crate::uninstall::AUTOSTART_NAME)
+                .args(["--minimized"])
+                // macOS: a LaunchAgent, the builder's default.
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
+        .manage(updates::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             get_view,
             save_setup,
             sync_now,
+            repair_hook,
             open_dashboard
         ])
         .setup(move |app| {
@@ -319,6 +376,9 @@ pub fn run(minimized: bool) {
             if !set_up || !minimized {
                 show_window(&handle);
             }
+            if updating {
+                updates::spawn_checks(handle.clone(), stop_agent, start_agent);
+            }
             std::thread::spawn(move || loop {
                 refresh_tray(&handle);
                 std::thread::sleep(Duration::from_secs(3));
@@ -332,7 +392,7 @@ pub fn run(minimized: bool) {
                 let _ = window.hide();
             }
         })
-        .build(tauri::generate_context!());
+        .build(context);
     let app = match result {
         Ok(app) => app,
         Err(err) => {

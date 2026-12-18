@@ -47,6 +47,8 @@ fn entry_is_exec_form_with_no_shell_quoting() {
         None,
     );
     assert!(is_ours(&win));
+    let hook = desired_entry(Path::new("/usr/bin/tokentally-hook"), None);
+    assert!(is_ours(&hook));
     // A hook of someone else's is not ours, even if it mentions hooks.
     assert!(!is_ours(
         &json!({"type":"command","command":"/usr/bin/notify","args":["hook"]})
@@ -277,4 +279,23 @@ fn the_guard_installs_then_repairs_a_removed_hook() {
     restarted.check_hook(300_000 + 25 * 3_600_000);
     assert_eq!(hook_status(&restarted).as_deref(), Some("failed"));
     assert_eq!(fs::read_to_string(&settings).unwrap(), "{ nope");
+}
+
+#[test]
+fn prefers_the_small_hook_program_when_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = dir.path().join(if cfg!(windows) {
+        "tokentally-agent.exe"
+    } else {
+        "tokentally-agent"
+    });
+    fs::write(&agent, b"").unwrap();
+    assert_eq!(tokentally_core::hook::hook_program(&agent), agent);
+    let hook = dir.path().join(if cfg!(windows) {
+        "tokentally-hook.exe"
+    } else {
+        "tokentally-hook"
+    });
+    fs::write(&hook, b"").unwrap();
+    assert_eq!(tokentally_core::hook::hook_program(&agent), hook);
 }

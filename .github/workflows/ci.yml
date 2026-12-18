@@ -69,7 +69,7 @@ jobs:
       - name: End-to-end
         shell: bash
         run: |
-          cargo build -p tokentally-agent --locked
+          cargo build -p tokentally-agent -p tokentally-core --bins --locked
           node scripts/e2e.mjs "target/debug/tokentally-agent$([ "$RUNNER_OS" = Windows ] && echo .exe)"
 
   server:

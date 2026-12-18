@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TokenTally MSI (per-machine): on uninstall, not on upgrade, run
+  "tokentally-agent.exe uninstall-user" as the person uninstalling, before the
+  files are removed. It takes out their pause hook, device token, data and
+  start-at-login entry. "Path" is the File Id the Tauri template gives the
+  main program. Referenced from tauri.conf.json through the component group.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="TokenTallyUninstallUser"
+                  FileKey="Path"
+                  ExeCommand="uninstall-user"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="TokenTallyUninstallUser" Before="RemoveFiles">
+        <![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]>
+      </Custom>
+    </InstallExecuteSequence>
+    <ComponentGroup Id="TokenTallyUninstall" />
+  </Fragment>
+</Wix>

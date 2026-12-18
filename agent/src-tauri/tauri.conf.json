@@ -26,7 +26,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "msi", "nsis", "app", "dmg"],
+    "targets": [
+      "deb",
+      "msi",
+      "nsis",
+      "app",
+      "dmg"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "Records Claude Code usage metadata for your team",
     "icon": [
@@ -37,13 +43,32 @@
       "icons/icon.ico"
     ],
     "linux": {
-      "deb": { "section": "devel" }
+      "deb": {
+        "section": "devel",
+        "files": {
+          "/etc/xdg/autostart/tokentally-agent.desktop": "linux/autostart.desktop"
+        },
+        "preRemoveScript": "linux/prerm.sh"
+      }
     },
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
+      },
+      "wix": {
+        "fragmentPaths": [
+          "windows/uninstall.wxs"
+        ],
+        "componentGroupRefs": [
+          "TokenTallyUninstall"
+        ]
+      }
     },
     "macOS": {
       "minimumSystemVersion": "14.0"
-    }
+    },
+    "publisher": "TokenTally",
+    "copyright": "TokenTally contributors"
   }
 }
