@@ -6,8 +6,8 @@ name: Release
 #
 # Repository VARIABLES (Settings > Secrets and variables > Actions):
 #   TT_SERVER_URL (required), TT_UPDATER_PUBKEY, TT_FAIL_CLOSED, TT_LOCKED_MODE,
-#   TT_LOCKED_HOOKS_ONLY, TT_ALLOW_QUIT, TT_POLICY_MAX_AGE_HOURS
-# Repository SECRETS (all optional):
+#   TT_LOCKED_HOOKS_ONLY, TT_POLICY_MAX_AGE_HOURS
+# Repository SECRETS: TT_UNINSTALL_PASSWORD (required); optional:
 #   TT_ENROLLMENT_TOKEN, TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
@@ -46,6 +46,15 @@ jobs:
         run: |
           if [ -z "$TT_SERVER_URL" ]; then
             echo "::error::Set the repository variable TT_SERVER_URL (the agent's server address) and tag again."
+            exit 1
+          fi
+
+      - name: Uninstall password is set
+        env:
+          TT_UNINSTALL_PASSWORD: ${{ secrets.TT_UNINSTALL_PASSWORD }}
+        run: |
+          if [ "${#TT_UNINSTALL_PASSWORD}" -lt 10 ]; then
+            echo "::error::Set the repository secret TT_UNINSTALL_PASSWORD (at least 10 characters) and tag again."
             exit 1
           fi
 
@@ -99,7 +108,6 @@ jobs:
       TT_FAIL_CLOSED: ${{ vars.TT_FAIL_CLOSED }}
       TT_LOCKED_MODE: ${{ vars.TT_LOCKED_MODE }}
       TT_LOCKED_HOOKS_ONLY: ${{ vars.TT_LOCKED_HOOKS_ONLY }}
-      TT_ALLOW_QUIT: ${{ vars.TT_ALLOW_QUIT }}
       TT_POLICY_MAX_AGE_HOURS: ${{ vars.TT_POLICY_MAX_AGE_HOURS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,6 +166,7 @@ jobs:
         env:
           TAURI_APP_PATH: ../src-tauri
           TT_ENROLLMENT_TOKEN: ${{ secrets.TT_ENROLLMENT_TOKEN }}
+          TT_UNINSTALL_PASSWORD: ${{ secrets.TT_UNINSTALL_PASSWORD }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

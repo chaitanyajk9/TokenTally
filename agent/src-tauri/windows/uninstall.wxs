@@ -9,9 +9,13 @@
     managed settings drop-in (C:\Program Files\ClaudeCode\managed-settings.d\
     tokentally.json); other builds do nothing.
   - A machine-wide Run entry starts the tray for everyone at login.
-  - Uninstall (not upgrade): "uninstall-user" as the person uninstalling (their
-    hook, device token, data and start-at-login entry), then "unlock" as
-    SYSTEM, before the files are removed.
+  - Uninstall (not upgrade): "uninstall-user" as the person uninstalling. It
+    needs the uninstall password: from the UNINSTALLPASSWORD property (silent
+    removal: msiexec /x TokenTally.msi /qn UNINSTALLPASSWORD=...), or else a
+    small password window. Without it the action fails and the uninstall is
+    rolled back. Then it removes their hook, device token, data and
+    start-at-login entry, and "unlock" runs as SYSTEM, before the files go.
+    HideTarget keeps the command line, with the password, out of the log.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
@@ -23,10 +27,11 @@
                   Return="ignore" />
     <CustomAction Id="TokenTallyUninstallUser"
                   FileKey="Path"
-                  ExeCommand="uninstall-user"
+                  ExeCommand="uninstall-user --password &quot;[UNINSTALLPASSWORD]&quot;"
                   Execute="deferred"
                   Impersonate="yes"
-                  Return="ignore" />
+                  HideTarget="yes"
+                  Return="check" />
     <CustomAction Id="TokenTallyUnlock"
                   FileKey="Path"
                   ExeCommand="unlock"

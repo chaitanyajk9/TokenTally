@@ -6,9 +6,10 @@
 //! announced one, so a tampered or replayed manifest cannot install anything
 //! else. That is why a plain-http server on the office network is acceptable.
 //!
-//! Windows and macOS install updates by themselves (the Windows installer
-//! shows its progress bar). A .deb needs an administrator password, so on
-//! Linux the tray offers "Install update…" and the person chooses when.
+//! Updates install by themselves, quietly, where the person may install
+//! software: the per-user Windows installer and macOS. Machine-wide installs
+//! (the .deb and the per-machine MSI) need an administrator, so they are
+//! updated the way they were installed (apt, Intune, Group Policy).
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -19,17 +20,34 @@ use tokentally_core::config;
 const FIRST_CHECK: Duration = Duration::from_secs(120);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 
-/// What the tray shows about updates.
+/// One update at a time.
 #[derive(Default)]
 pub struct UpdateState {
-    /// A newer version that is waiting for the person (Linux).
-    pub available: Mutex<Option<String>>,
     pub busy: Mutex<bool>,
+}
+
+/// Can this installation replace itself without an administrator?
+fn self_update_allowed() -> bool {
+    if cfg!(target_os = "linux") {
+        return false;
+    }
+    if cfg!(windows) {
+        // The per-user installer puts the program under %LOCALAPPDATA%; the
+        // per-machine MSI under Program Files.
+        let (Ok(exe), Some(local)) = (std::env::current_exe(), std::env::var_os("LOCALAPPDATA"))
+        else {
+            return false;
+        };
+        let exe = exe.to_string_lossy().to_lowercase();
+        let local = local.to_string_lossy().to_lowercase();
+        return !local.is_empty() && exe.starts_with(&local);
+    }
+    true
 }
 
 /// The manifest address, when this build updates itself.
 pub fn endpoint() -> Option<String> {
-    if config::UPDATER_PUBKEY.trim().is_empty() {
+    if config::UPDATER_PUBKEY.trim().is_empty() || !self_update_allowed() {
         return None;
     }
     config::server_url().map(|url| format!("{url}/updates/latest.json"))
@@ -47,7 +65,7 @@ pub fn configure<R: Runtime>(context: &mut tauri::Context<R>) -> bool {
         "requireSignedVersion": true,
         // Integrity comes from the signature, not the transport (see above).
         "dangerousInsecureTransportProtocol": endpoint.starts_with("http://"),
-        "windows": { "installMode": "passive" }
+        "windows": { "installMode": "quiet" }
     });
     context
         .config_mut()
@@ -55,11 +73,6 @@ pub fn configure<R: Runtime>(context: &mut tauri::Context<R>) -> bool {
         .0
         .insert("updater".into(), settings);
     true
-}
-
-/// Installs without asking on this system?
-fn automatic() -> bool {
-    !cfg!(target_os = "linux")
 }
 
 /// Checks now. Returns the newer version, if there is one.
@@ -123,17 +136,12 @@ pub fn spawn_checks<R: Runtime>(
         loop {
             tauri::async_runtime::block_on(async {
                 match check(&app).await {
-                    Ok(Some(update)) if automatic() => {
+                    Ok(Some(update)) => {
                         tracing::info!("update {} available; installing", update.version);
                         let (a, b) = (app.clone(), app.clone());
                         install(app.clone(), move || stop_agent(&a), move || start_agent(&b)).await;
                     }
-                    Ok(Some(update)) => {
-                        tracing::info!("update {} available", update.version);
-                        *app.state::<UpdateState>().available.lock().unwrap() =
-                            Some(update.version);
-                    }
-                    Ok(None) => *app.state::<UpdateState>().available.lock().unwrap() = None,
+                    Ok(None) => {}
                     Err(err) => tracing::debug!("update check: {err}"),
                 }
             });

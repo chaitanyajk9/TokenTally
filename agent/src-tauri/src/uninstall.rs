@@ -1,6 +1,7 @@
 //! `tokentally-agent uninstall-user`: what an uninstaller runs for each
 //! person before removing the program. It takes out the pause hook, the
-//! device token, the agent's data and the start-at-login entry.
+//! device token, the agent's data and the start-at-login entry. It needs the
+//! uninstall password, and exits 1 without it, which stops the uninstaller.
 
 use std::process::ExitCode;
 
@@ -18,7 +19,39 @@ fn autostart() -> Result<auto_launch::AutoLaunch, String> {
     builder.build().map_err(|e| e.to_string())
 }
 
-pub fn run() -> ExitCode {
+/// The uninstall password: from `--password` (the MSI passes its
+/// UNINSTALLPASSWORD property), the environment, a terminal prompt, or on
+/// Windows without a terminal, a small window.
+fn authorize(args: &[String]) -> Result<(), String> {
+    use tokentally_core::protect;
+    if !protect::required() {
+        return Ok(());
+    }
+    let given = args
+        .iter()
+        .position(|a| a == "--password")
+        .and_then(|i| args.get(i + 1))
+        .filter(|p| !p.is_empty());
+    if let Some(password) = given {
+        return protect::check(password);
+    }
+    let from_terminal =
+        protect::from_env().is_some() || std::io::IsTerminal::is_terminal(&std::io::stdin());
+    if cfg!(windows) && !from_terminal {
+        return if crate::password_window::ask() {
+            Ok(())
+        } else {
+            Err("TokenTally was not removed: the uninstall password was not given.".into())
+        };
+    }
+    protect::authorize("Removing TokenTally", protect::Prompt::Terminal)
+}
+
+pub fn run(args: &[String]) -> ExitCode {
+    if let Err(err) = authorize(args) {
+        eprintln!("{err}");
+        return ExitCode::from(1);
+    }
     for line in tokentally_core::cli::uninstall_user() {
         println!("{line}");
     }

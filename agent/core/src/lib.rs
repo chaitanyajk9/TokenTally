@@ -17,6 +17,7 @@ pub mod locked;
 pub mod logout;
 pub mod paths;
 pub mod policy;
+pub mod protect;
 pub mod queue;
 pub mod secrets;
 pub mod setup;

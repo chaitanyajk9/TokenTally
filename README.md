@@ -27,7 +27,7 @@ limit or what is left of it.
 │   writes transcripts ──────┐              │        │ (Node.js, one SQLite DB) │
 │   runs the pause hook ◄─┐  │              │  HTTP  │                          │
 │                         │  ▼              │ ─────► │  /api/v1  device API     │
-│ TokenTally agent (tray)                   │ ◄───── │  /        dashboard      │
+│ TokenTally agent (background, no window)  │ ◄───── │  /        dashboard      │
 │   reads usage numbers only from           │ policy │  /updates agent updates  │
 │   the transcripts, queues them on disk,   │        └────────────┬─────────────┘
 │   sends them; keeps policy.json for the   │                     │
@@ -35,7 +35,7 @@ limit or what is left of it.
 └──────────────────────────────────────────┘
 ```
 
-- **Agent** ([agent/](agent/)): a tray app for Ubuntu, Windows and macOS,
+- **Agent** ([agent/](agent/)): a background app for Ubuntu and Windows (and macOS),
   built with Tauri and Rust. It reads token counts from Claude Code's local
   transcript files and sends them to the server. It also keeps a Claude Code
   `UserPromptSubmit` hook in place, which blocks new prompts while the

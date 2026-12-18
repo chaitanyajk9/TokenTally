@@ -31,17 +31,17 @@ On GitHub, go to **Settings → Secrets and variables → Actions → Variables*
 | `TT_LOCKED_HOOKS_ONLY` | no | `false` | `true`: locked mode also turns off developers' own Claude Code hooks |
 | `TT_FAIL_CLOSED` | no | `false` | `true`: block prompts when the pause state is unknown |
 | `TT_POLICY_MAX_AGE_HOURS` | no | `72` | How long a PC trusts the last pause state it fetched |
-| `TT_ALLOW_QUIT` | no | `false` | `true`: show Quit in the tray menu |
 
 [ADMIN-GUIDE.md](ADMIN-GUIDE.md) explains locked mode and fail open or closed. If you are not
 sure, leave them unset.
 
 ### 3. Set the repository secrets
 
-Under **Settings → Secrets and variables → Actions → Secrets**. All of them are optional.
+Under **Settings → Secrets and variables → Actions → Secrets**.
 
 | Secret | Meaning |
 |---|---|
+| `TT_UNINSTALL_PASSWORD` | **Required.** At least 10 characters. Needed to uninstall TokenTally, remove its pause hook or change the names on a PC (see [ADMIN-GUIDE.md](ADMIN-GUIDE.md#the-uninstall-password)). Only a salted hash of it goes into the installers. The release stops without it. |
 | `TT_ENROLLMENT_TOKEN` | Shared secret new PCs send when they register. Set the same value as `TT_ENROLLMENT_TOKEN` on the server. |
 | `TAURI_SIGNING_PRIVATE_KEY` | Signs update packages (step 4). Without it, PCs never update themselves. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for that key |
@@ -122,7 +122,9 @@ Install the new version on one PC of each kind, ideally your own:
 
 - The setup window or status shows the new version.
 - `tokentally-agent status` says it is connected and the hook is installed.
-- Use Claude Code for a minute, click **Sync now**, and check the dashboard shows the usage.
+- Use Claude Code for a minute, run `tokentally-agent sync`, and check the dashboard shows the
+  usage.
+- Uninstall on a test PC: a wrong password must stop it, the right one must remove it.
 - Pause yourself on the **Controls** page, and check Claude Code shows the pause message. Then
   resume.
 
@@ -153,9 +155,10 @@ copied files are readable by the container's user.
 The script downloads the release, checks every file against `SHA256SUMS`, copies the files, and
 writes `latest.json` last. Then:
 
-- **Windows and macOS** PCs install the update on their own within about 6 hours, and restart
-  the agent.
-- **Ubuntu** PCs show **Install update 0.2.0…** in the tray menu, and the person clicks it.
+- **Windows PCs with the per-user `.exe`** install the update on their own, quietly, within about
+  6 hours, and restart the agent.
+- **Ubuntu** and **`.msi`** PCs don't update themselves, because that needs an administrator.
+  Install the new `.deb` or deploy the new `.msi` the same way as the first one.
 
 Check the **PCs** page over the next day: the version column should move to the new version.
 

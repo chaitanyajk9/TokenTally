@@ -13,6 +13,7 @@ and look after the PCs. To set it up, see [DEPLOY-SERVER.md](DEPLOY-SERVER.md) a
 - [PC health](#pc-health)
 - [Fail open, fail closed](#fail-open-fail-closed)
 - [Locked mode](#locked-mode)
+- [The uninstall password](#the-uninstall-password)
 - [Moving from the ClaudeWatch extension](#moving-from-the-claudewatch-extension)
 - [The audit log](#the-audit-log)
 
@@ -27,8 +28,8 @@ Open the server address in a browser, for example `http://192.168.2.5:3000`.
 | Admin (`TT_ADMIN_PASSWORD`) | See everything, pause and resume, log PCs out, approve, block and remove PCs |
 | Viewer (`TT_VIEWER_PASSWORD`) | See every page except Controls. Change nothing. |
 
-Developers don't need a password. **Open my dashboard** in their tray menu opens a page with only
-their own usage. That link works once and expires after 60 seconds.
+Developers have no dashboard access and nothing to click on their PCs: the agent runs in the
+background with no window after its one-time setup.
 
 To change a password, change it in the server's settings and restart the server. Everyone,
 including viewers and developers, is then signed out.
@@ -146,7 +147,7 @@ The **PCs** page lists every PC. A red row has a problem:
 | Problem | What to do |
 |---|---|
 | Silent for N working days / Never reported | The PC is off, the agent is not running, or it can't reach the server. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-pc-is-offline-or-silent). |
-| Pause hook removed | Someone removed the hook and the agent could not put it back. Ask them to click **Repair Claude Code connection**, or use locked mode. |
+| Pause hook removed | Someone removed the hook and the agent could not put it back. Ask them to run `tokentally-agent repair-hook`, or use locked mode. |
 | Pause hook could not be installed | The agent cannot write Claude Code's settings file, usually because the file is broken. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#hook-removed-or-could-not-be-installed). |
 | N events lost (queue full) | The PC was offline so long that its backlog filled up, and the oldest reports were dropped. |
 | N events waiting to be sent | The PC is collecting but cannot send. Check its connection to the server. |
@@ -186,16 +187,38 @@ only an administrator can change, and Claude Code always obeys it.
 | Ubuntu `.deb` | Automatically on install, if built with `TT_LOCKED_MODE=true` |
 | Windows `.msi` | Automatically on install, if built with `TT_LOCKED_MODE=true` |
 | Windows `.exe` | Not possible: it installs without admin rights |
-| macOS | Tray menu → **Enable locked mode…** (asks for an admin password) |
 | Any, by hand | `sudo tokentally-agent lock` (Windows: an administrator prompt) |
 
 When locked, the PCs page shows the hook as "locked". Uninstalling the `.deb` or `.msi` turns
-locked mode off. On macOS, run `sudo … tokentally-agent unlock` (see
-[INSTALL-AGENT.md](INSTALL-AGENT.md#uninstalling)).
+locked mode off.
 
 `TT_LOCKED_HOOKS_ONLY=true` goes further. It also turns off every hook and plugin hook the
 developers set up themselves. Only use it if your company policy requires it, and tell the
 developers first.
+
+---
+
+## The uninstall password
+
+The installers have an **uninstall password** built in (the `TT_UNINSTALL_PASSWORD` secret, see
+[RELEASE.md](RELEASE.md)). Only a salted hash of it is inside the program. It is needed to:
+
+- uninstall TokenTally: `apt remove` on Ubuntu, and **Uninstall** in Windows settings, for both
+  the `.exe` and the `.msi` (see [INSTALL-AGENT.md](INSTALL-AGENT.md#uninstalling));
+- take the pause hook out (`tokentally-agent remove-hook`);
+- change the PC or developer name after setup. Otherwise a paused developer could rename
+  themselves to get around the pause.
+
+Updates never ask for it.
+
+Keep it in the company password manager, and give it only to the people who install and remove
+PCs. To change it, change the secret and make a new release. PCs keep the old password until they
+get the new version.
+
+**What it can't do:** an administrator of a PC can always delete program files by hand, and a
+person can delete their own folder under the per-user Windows `.exe`. The protection is only as
+strong as the PC's user accounts, so developers should be standard users. If TokenTally is removed
+anyway, the PC stops reporting and the **PCs** page shows it as silent after two working days.
 
 ---
 

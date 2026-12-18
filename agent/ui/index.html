@@ -12,37 +12,37 @@
         <h1>TokenTally</h1>
         <span id="version" class="muted"></span>
       </header>
-      <p id="problem" class="error" hidden></p>
 
-      <section id="status-view" hidden>
-        <p id="headline" class="headline"></p>
-        <dl id="facts"></dl>
-        <div class="actions">
-          <button id="dashboard" type="button">Open my dashboard</button>
-          <button id="sync" type="button" class="secondary">Sync now</button>
-          <button id="repair" type="button" class="secondary">Repair Claude Code connection</button>
-          <button id="edit" type="button" class="secondary">Change names</button>
-        </div>
-        <p id="action-message" class="muted" role="status"></p>
+      <!-- First run: the privacy notice and the two names. -->
+      <section id="setup-view" hidden>
+        <p id="notice" class="notice"></p>
+        <p class="muted" id="server"></p>
+        <form id="setup-form">
+          <label>PC name <input id="pc-name" name="pc-name" maxlength="120" required /></label>
+          <label>Your name <input id="developer" name="developer" maxlength="120" required /></label>
+          <p class="muted">Your manager sees your usage under these names. TokenTally then runs in the background.</p>
+          <p id="setup-error" class="error" role="alert"></p>
+          <div class="actions">
+            <button id="save" type="submit">Agree and start</button>
+          </div>
+        </form>
       </section>
 
-      <form id="setup-view" hidden>
-        <h2 id="setup-title">Set up TokenTally</h2>
-        <label>PC name <input id="pc-name" name="pc-name" maxlength="120" required /></label>
-        <label>Your name <input id="developer" name="developer" maxlength="120" required /></label>
-        <p class="muted">Your manager sees your usage under these names.</p>
-        <p id="setup-error" class="error" role="alert"></p>
+      <section id="done-view" hidden>
+        <p class="headline">TokenTally is set up.</p>
+        <p>It now runs in the background and starts with your computer. This window closes by itself.</p>
+      </section>
+
+      <!-- Uninstalling: the uninstall password. -->
+      <form id="password-view" hidden>
+        <p>Removing TokenTally needs the uninstall password from your administrator.</p>
+        <label>Uninstall password <input id="password" type="password" autocomplete="off" required /></label>
+        <p id="password-error" class="error" role="alert"></p>
         <div class="actions">
-          <button id="save" type="submit">Agree and start</button>
-          <button id="cancel" type="button" class="secondary" hidden>Cancel</button>
+          <button id="uninstall" type="submit">Uninstall</button>
+          <button id="cancel" type="button" class="secondary">Cancel</button>
         </div>
       </form>
-
-      <details id="notice-box" open>
-        <summary>What TokenTally records</summary>
-        <pre id="notice"></pre>
-        <p class="muted" id="server"></p>
-      </details>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

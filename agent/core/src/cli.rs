@@ -102,6 +102,17 @@ pub fn setup(args: &[String]) -> ExitCode {
         .map(|s| s.developer_name.clone())
         .unwrap_or_default();
 
+    // Once set up, renaming needs the uninstall password: the names decide
+    // whose pause applies, so a free rename would be a way around a pause.
+    if existing.is_some() {
+        if let Err(err) =
+            crate::protect::authorize("Changing the names", crate::protect::Prompt::Terminal)
+        {
+            eprintln!("{err}");
+            return ExitCode::from(1);
+        }
+    }
+
     println!("{PRIVACY_NOTICE}\n");
     let interactive = io::stdin().is_terminal();
     let pc = match flag_value(args, "--pc-name") {
@@ -248,6 +259,12 @@ pub fn repair_hook() -> ExitCode {
 
 /// `tokentally-agent remove-hook` (uninstallers run it for each user).
 pub fn remove_hook() -> ExitCode {
+    if let Err(err) =
+        crate::protect::authorize("Removing the pause hook", crate::protect::Prompt::Terminal)
+    {
+        eprintln!("{err}");
+        return ExitCode::from(1);
+    }
     match crate::control::remove_now() {
         Ok(message) => {
             println!("{message}");
@@ -340,6 +357,24 @@ fn report(result: Result<String, String>) -> ExitCode {
             println!("{message}");
             ExitCode::SUCCESS
         }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `tokentally-agent check-uninstall-password [--no-prompt]`: exit 0 when no
+/// password is needed or the right one is given (in TOKENTALLY_UNINSTALL_PASSWORD,
+/// or typed), 1 otherwise. Used by the .deb's pre-removal script.
+pub fn check_uninstall_password(args: &[String]) -> ExitCode {
+    let prompt = if args.iter().any(|a| a == "--no-prompt") {
+        crate::protect::Prompt::Never
+    } else {
+        crate::protect::Prompt::Terminal
+    };
+    match crate::protect::authorize("Removing TokenTally", prompt) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("{err}");
             ExitCode::from(1)

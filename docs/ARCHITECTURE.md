@@ -19,7 +19,7 @@ Every Claude Code fact this design depends on is listed in section 2 with where 
  │ tokentally-agent hook user-prompt-submit       │◄──────────►│  /admin/*, /auth/* (web UI)  │
  │   reads policy.json only, exit 0 / exit 2      │            │  /updates/*  (update feed)   │
  │                                                │            │  /healthz                    │
- │ tokentally-agent (tray or --headless)          │            │                              │
+ │ tokentally-agent (background or --headless)    │            │                              │
  │   collector ─► state.json ─► queue/ ─► sync ───┼──events───►│  ingest ─► usage_slots       │
  │   heartbeat (60 s) ────────────────────────────┼──────────► │  devices (health)            │
  │   policy poll (30 s) ◄─────────────────────────┼─policy,cmds│  developer_policy, commands  │
@@ -72,8 +72,8 @@ tokentally/
     core/              # crate tokentally-core: collector, state, queue, api, hooks, policy,
                        #   logout, identity, locked-mode. NO Tauri/webkit dependency, so
                        #   `cargo test -p tokentally-core` runs anywhere, fast.
-    src-tauri/         # crate tokentally-agent: the binary (CLI dispatch, tray, windows, updater)
-    ui/                # Vite + vanilla TS: setup, status, privacy notice
+    src-tauri/         # crate tokentally-agent: the binary (CLI dispatch, background app, setup and password windows, updater)
+    ui/                # Vite + vanilla TS: first-run setup with the privacy notice, uninstall password
     fixtures/          # golden transcripts (synthetic, no real content)
   server/              # Node ≥ 22.5, zero runtime deps
     src/  public/  tests/  scripts/import.mjs
@@ -91,12 +91,12 @@ The agent is split into two crates for testability and CI speed. One binary stil
 
 | Command | Purpose | Starts Tauri? |
 |---|---|---|
-| `tokentally-agent` | Tray app. Runs setup on first run. | yes |
+| `tokentally-agent` | Background app. Shows the setup window on first run only. | yes |
 | `tokentally-agent --headless` | Same services, no UI. Setup prompts in the terminal. | no |
 | `tokentally-agent status` | Visible status for headless or SSH machines (rule 3) | no |
 | `tokentally-agent hook user-prompt-submit` | The pause hook. Must finish in < 50 ms. | **no** (dispatched before anything else, including single-instance) |
 | `tokentally-agent repair` | Reinstall the Claude Code hook | no |
-| `tokentally-agent locked-mode enable\|disable` | Run as root/admin by installers or the macOS tray action | no |
+| `tokentally-agent locked-mode enable\|disable` | Run as root/admin by installers | no |
 | `tokentally-agent uninstall-cleanup` | Called by uninstallers. Removes the hook entry, autostart, keychain token and local state. | no |
 
 The CLI is dispatched in `main()` before `tauri::Builder`, so the hook never loads a webview and
@@ -237,7 +237,7 @@ quoting (F10):
 - With `TT_FAIL_CLOSED=true` the entry also gets `"onFailure": "block"` (Claude Code
   ≥ 2.1.295), so a crash or timeout blocks too (F9).
 - A Claude Code too old to know `args` would start the program bare. The program then sees
-  `CLAUDE_PROJECT_DIR` and a non-terminal stdin, and acts as the hook instead of opening the tray.
+  `CLAUDE_PROJECT_DIR` and a non-terminal stdin, and acts as the hook instead of starting the app.
 
 Hook behaviour (`policy.rs`, `cli::hook`):
 1. It **does not read stdin.** Stdin contains the prompt text, and rule 1 forbids reading it.
@@ -309,40 +309,49 @@ Commands are executed at most once: the agent records completed command IDs in `
   - The per-machine MSI runs `lock --if-built-locked` as SYSTEM after installing files, and on
     uninstall (not upgrade) `uninstall-user` as the person, then `unlock` as SYSTEM.
   - The per-user NSIS installer has no administrator step, so it cannot lock. Use the MSI.
-  - On macOS, the tray shows "Enable locked mode…" in such builds until it is on. It runs `lock`
-    through `osascript … with administrator privileges`. To undo it:
-    `sudo /Applications/TokenTally.app/Contents/MacOS/tokentally-agent unlock`.
+  - On macOS there is no installer step, so an administrator runs
+    `sudo /Applications/TokenTally.app/Contents/MacOS/tokentally-agent lock` (and `unlock`).
   - `unlock` removes the file only if it holds a TokenTally hook.
 - While locked, the hook guard reports `locked` and removes its user-level copy, which would
   otherwise run the hook twice.
 
-### 4.9 Tray, autostart, updates
+### 4.9 Background app, autostart, updates, uninstall password
 
-- **Tray menu:**
-  - a status line ("Recording" / "Paused by manager" / "Can't reach server")
-  - "My usage today" (from local slots: tokens recorded and replies)
-  - Open dashboard (my view)
-  - Repair Claude Code connection
-  - About / privacy
-  - Quit, only when built with `TT_ALLOW_QUIT`
+- **No tray icon, no status window** (`app.rs`, changed 2026-12-18 at the owner's request). The
+  app runs in the background. Its only window is the first-run setup: the privacy notice and the
+  two names. That window is not created at start (`"create": false`); it is built from the
+  config only while setup is missing. It cannot be closed before setup is saved, and it closes
+  itself a few seconds after. With no window left, `ExitRequested` without an exit code is
+  prevented, so the app keeps running until sign-out. Rule 3 (visible) is met by the first-run
+  notice, `tokentally-agent status` and docs/PRIVACY.md.
 - **Autostart:**
-  - Windows and macOS: `tauri-plugin-autostart` registers "TokenTally" (HKCU Run key or a
-    LaunchAgent) with `--minimized` when setup is saved.
-  - Linux: the `.deb` installs `/etc/xdg/autostart/tokentally-agent.desktop`, which starts the
-    tray for everyone at login, so no per-person entry is made.
-  - `--minimized` keeps the window hidden unless setup is still needed.
+  - Windows (per-user `.exe`) and macOS: `tauri-plugin-autostart` registers "TokenTally" (HKCU
+    Run key or a LaunchAgent) with `--minimized`. It is turned back on at every start, so
+    switching it off lasts only until the app is started once more.
+  - The `.deb` (`/etc/xdg/autostart/tokentally-agent.desktop`) and the per-machine MSI (an HKLM
+    Run value) start it for everyone, so no per-person entry is made.
+  - Debug builds never register autostart.
+- **Uninstall password** (`protect.rs`): `TT_UNINSTALL_PASSWORD` (build time, a release secret)
+  is hashed by `build.rs` with PBKDF2-HMAC-SHA256 (200,000 rounds, a per-build salt), and only
+  `TT_UNINSTALL_HASH` is compiled in. It is required by `uninstall-user`, `remove-hook` and
+  `setup` once set up (the developer name decides whose pause applies). It comes from
+  `--password` (the MSI's UNINSTALLPASSWORD property), `TOKENTALLY_UNINSTALL_PASSWORD`, a terminal
+  prompt, or, on Windows without a terminal, a small password window (`password_window.rs`, a
+  second short-lived Tauri app that gives up after 10 minutes). A wrong password costs 2 s.
+  Without a built-in hash nothing is asked. This stops the normal ways to switch TokenTally off;
+  it cannot stop an administrator of the PC deleting files, which the PCs page then shows as a
+  silent PC.
 - **Updates** (`updates.rs`): `tauri-plugin-updater` reads `<TT_SERVER_URL>/updates/latest.json`.
   - Its settings are added to the app's config at start (`Context::config_mut`), because they
     depend on the build-time server address: the public key (`TT_UPDATER_PUBKEY`), the endpoint,
     `requireSignedVersion: true` (a replayed manifest cannot downgrade), and permission to use
     plain http when the server is http. Integrity comes from the signature, not the transport.
   - Without `TT_UPDATER_PUBKEY` the build does not update itself.
-  - Checks run 2 minutes after start and every 6 hours.
-  - Windows (NSIS/MSI, passive mode) and macOS (`.app.tar.gz`) install automatically. The agent
-    is stopped first, so its state is saved, and the app restarts into the new version.
-  - Linux: the plugin (2.14) can install a `.deb`, but only through pkexec or sudo, which asks
-    for an administrator password. So the tray shows "Install update x.y.z…" and the person
-    chooses when. No AppImage is shipped.
+  - Only installs a person may change update themselves: the per-user Windows `.exe` (quiet
+    mode; the program is under `%LOCALAPPDATA%`) and macOS. The `.deb` and the per-machine MSI
+    need an administrator, so they are updated the way they were installed.
+  - Checks run 2 minutes after start and every 6 hours. The agent is stopped first, so its state
+    is saved, and the app restarts into the new version.
 - **Release** (`.github/workflows/release.yml`): a `v*` tag builds the installers with the Tauri
   CLI directly (no third-party release action), attaches them to a draft release, adds the
   server tarball, then `scripts/make-latest-json.mjs` writes `latest.json` (URLs on the
@@ -350,10 +359,17 @@ Commands are executed at most once: the agent records completed command IDs in `
   server host to copy the signed packages into `TT_UPDATES_DIR`, `latest.json` last.
 - **Uninstall:** each installer runs `tokentally-agent uninstall-user` for the people on the PC:
   the hook entry, the keychain token, the agent's data folder (named files only) and the
-  autostart entry are removed. The `.deb` does it in `prerm` for every user (the keyring only
-  when their session is running); NSIS in `NSIS_HOOK_PREUNINSTALL` (not during updates); the
-  MSI through a deferred, impersonated custom action (not during upgrades). On macOS the person
-  runs it before dragging the app to the bin (docs/INSTALL-AGENT.md).
+  autostart entry are removed. Each first needs the uninstall password, and a failure stops the
+  uninstall before any file is removed:
+  - `.deb` `prerm` (remove, purge, deconfigure; never upgrade): checks with
+    `check-uninstall-password --no-prompt`, asks on `/dev/tty` if needed, fails without the right
+    password (dpkg keeps the package). The password reaches each person's `uninstall-user`
+    through the environment that `runuser` keeps, never on a command line.
+  - NSIS `NSIS_HOOK_PREUNINSTALL` (not during updates): `uninstall-user` shows the password window;
+    `/PASSWORD=` on the command line is handed over in the environment; a non-zero exit aborts.
+  - MSI: a deferred, impersonated custom action with `Return="check"` and `HideTarget="yes"`
+    (not during upgrades); a failure rolls the uninstall back.
+  - macOS: dragging the app to the bin cannot be stopped (no Macs in this deployment).
 
 ---
 
@@ -550,7 +566,7 @@ empty**. Debug builds also accept a runtime `TT_SERVER_URL` override.
 | `TT_ENROLLMENT_TOKEN` | — | Compiled in if the server requires it |
 | `TT_FAIL_CLOSED` | false | The pause hook blocks when the policy is unknown |
 | `TT_LOCKED_MODE` | false | Installers write Claude Code managed settings |
-| `TT_ALLOW_QUIT` | false | Shows Quit in the tray |
+| `TT_UNINSTALL_PASSWORD` | required in release (secret) | Hashed by build.rs; only `TT_UNINSTALL_HASH` is compiled in |
 | `TT_POLICY_MAX_AGE_HOURS` | **72** (new, Q4) | After this long without a successful policy fetch, the hook fails open |
 | `TT_LOCKED_HOOKS_ONLY` | **false** (new, Q5) | Adds `allowManagedHooksOnly` to the managed settings |
 | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | — | Updater signature |
@@ -569,7 +585,7 @@ empty**. Debug builds also accept a runtime `TT_SERVER_URL` override.
 |---|---|---|
 | Q1 | Subagent usage | **Counted** under the parent session. Figures are higher than ClaudeWatch's for the same period; the admin guide explains why. |
 | Q2 | Extension and agent on one PC | **The agent takes over** a session when the hostname matches (section 6). |
-| Q3 | Developer's own view | **One-time link**: the tray asks the server for a 60-second link, which opens a `developer` role session that sees only that developer's Usage and Projects. |
+| Q3 | Developer's own view | **One-time link**: the tray asks the server for a 60-second link, which opens a `developer` role session that sees only that developer's Usage and Projects. | *Changed 2026-12-18: the agent has no UI, so nothing on the PC asks for the link any more. The server endpoint remains.*
 | Q4 | Policy max age | **72 h** (`TT_POLICY_MAX_AGE_HOURS`) |
 | Q5 | `allowManagedHooksOnly` | **Behind its own build flag**, `TT_LOCKED_HOOKS_ONLY`, default off. Locked mode installs only the managed hook. |
 | Q6 | Linux updates | If Tauri can't update a `.deb`: an **"update available, download the `.deb`" notice**. No AppImage. |

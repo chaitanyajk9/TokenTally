@@ -4,6 +4,21 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## Unreleased
 
+- No user interface on the PCs. The tray icon, its menu and the status
+  window are gone. The agent asks for the PC name and developer name once,
+  with the privacy notice, in a window that cannot be closed until it is
+  filled in, then runs in the background and starts with the computer (the
+  start-at-login entry is turned back on at every start).
+- Uninstall password. Set as the `TT_UNINSTALL_PASSWORD` release secret
+  (required) and compiled in only as a salted PBKDF2 hash. It is needed to
+  uninstall (`apt remove` asks in the terminal; the Windows `.exe` and `.msi`
+  show a password window, or take `/PASSWORD=` / `UNINSTALLPASSWORD=` for
+  silent removal), to remove the pause hook, and to change the names after
+  setup. A wrong password stops the uninstall before anything is removed.
+- Only the per-user Windows `.exe` (and macOS) update themselves, quietly.
+  The `.deb` and the per-machine `.msi` are updated by installing the new
+  package. `TT_ALLOW_QUIT` is removed.
+
 - M7: documentation. Step-by-step guides for deploying the server (Ubuntu
   with systemd, Docker, Windows Server, macOS, HTTPS, backups, import),
   installing and removing the agent on each OS, releases and self-update, the

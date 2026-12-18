@@ -6,10 +6,14 @@ it.
 
 ## What TokenTally is
 
-TokenTally is a small program that runs on your PC. It shows its icon in the
-system tray (on Ubuntu, the top bar). It reads **numbers about your Claude
-Code usage** and sends them to your company's own TokenTally server. Your
+TokenTally is a small program that runs in the background on your PC. It
+shows this notice once, when it is set up, and has no window after that. It
+reads **numbers about your Claude Code usage** and sends them to your company's own TokenTally server. Your
 manager sees them there on a dashboard.
+
+TokenTally is company software. It starts with your computer, and only your
+company's administrator can remove it or switch off its pause: that needs an
+uninstall password.
 
 It works only with **Claude Code**: the command-line tool and its editor
 extensions. It does not look at claude.ai, the Claude desktop app, your
@@ -80,7 +84,7 @@ On your PC, TokenTally keeps:
 
 | Action | What happens on your PC |
 | --- | --- |
-| See your usage | Your manager sees the figures above, per day, project and chat. You can see your own: tray menu, **Open my dashboard**. |
+| See your usage | Your manager sees the figures above, per day, project and chat. Ask your manager if you want to see your own. |
 | **Pause** you | Claude Code shows "Paused by your manager." and the manager's message instead of sending new prompts, on all your PCs, within about a minute. Nothing else is blocked. |
 | **Resume** you | Claude Code works again within about a minute. |
 | **Log out** a PC | TokenTally runs `claude auth logout` on that PC, and deletes the saved Claude Code login if one is left. You log in again to continue. The login is deleted, never read or sent. |
@@ -121,10 +125,11 @@ are short.
 
 ## Seeing what TokenTally is doing
 
-- The tray icon menu shows the status ("Recording", "Paused by manager",
-  "Can't reach server") and today's tokens.
-- **Status and privacy…** in the menu shows details and this notice.
-- In a terminal: `tokentally-agent status`.
+- In a terminal, `tokentally-agent status` shows the status ("Recording",
+  "Paused by manager", "Can't reach server"), today's tokens and the last
+  report.
+- This page, and the notice shown when TokenTally was set up, list what is
+  recorded.
 - The log (counts and errors only, never content) is in the `logs` folder
   of the data folder listed above.
 

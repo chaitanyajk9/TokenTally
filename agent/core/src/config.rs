@@ -23,9 +23,6 @@ pub const LOCKED_MODE: bool = flag(env!("TT_LOCKED_MODE"));
 /// Locked mode also sets `allowManagedHooksOnly` (switches off developers' own hooks).
 pub const LOCKED_HOOKS_ONLY: bool = flag(env!("TT_LOCKED_HOOKS_ONLY"));
 
-/// Show Quit in the tray.
-pub const ALLOW_QUIT: bool = flag(env!("TT_ALLOW_QUIT"));
-
 /// Public key that update packages must be signed with (`tauri signer
 /// generate`). Empty: this build does not update itself.
 pub const UPDATER_PUBKEY: &str = env!("TT_UPDATER_PUBKEY");

@@ -10,7 +10,7 @@ Start with the **status** of the PC, then find the matching problem below.
 - ["The server has not approved this PC yet"](#the-server-has-not-approved-this-pc-yet)
 - [Hook removed or could not be installed](#hook-removed-or-could-not-be-installed)
 - [A pause is not applied, or someone is blocked by mistake](#a-pause-is-not-applied-or-someone-is-blocked-by-mistake)
-- [No tray icon](#no-tray-icon)
+- [The agent is not running](#the-agent-is-not-running)
 - [Updates don't arrive](#updates-dont-arrive)
 - [The server won't start](#the-server-wont-start)
 
@@ -18,13 +18,13 @@ Start with the **status** of the PC, then find the matching problem below.
 
 ## First: check the status
 
-On the PC, click the tray icon and choose **Status and privacy…**. Or run this in a terminal:
+The agent has no window, so check it in a terminal on the PC:
 
 ```bash
 tokentally-agent status
 ```
 
-(For where the program is on Windows and macOS, see
+(For where the program is on Windows, see
 [INSTALL-AGENT.md](INSTALL-AGENT.md#command-line).)
 
 It shows:
@@ -71,11 +71,11 @@ log file you set for NSSM or launchd.
 "Silent for N working days" means the server has heard nothing from that PC. Check, in order:
 
 1. **Is the PC on, and is the developer still using it?** Holidays and spare laptops show up here.
-2. **Is the agent running?** Look for the tray icon, or run `tokentally-agent status`. If it says
-   "has not run yet", start TokenTally from the app menu. On Linux in headless mode, run
-   `systemctl --user status tokentally`.
-3. **Does it start at login?** It is set up when the names are first saved. To set it up again,
-   open the window from the app menu and click **Change names**, then **Save**.
+2. **Is the agent running?** Run `tokentally-agent status`. See
+   [The agent is not running](#the-agent-is-not-running).
+3. **Does it start at login?** The agent turns its start-at-login entry back on each time it
+   starts. Start it once from the app menu (Windows: the Start menu), and it starts with the
+   computer again.
 4. **Can it reach the server?** See [The server can't be reached](#the-server-cant-be-reached).
 5. **Was it blocked?** A blocked PC stops reporting on purpose. Check the **Controls** page.
 
@@ -95,10 +95,11 @@ The agent reports only what Claude Code records **on that PC**.
   the same variable. Set it for the whole user session, not just in a shell profile: on Windows
   in *Environment Variables*, on Linux in `~/.config/environment.d/`, on macOS with
   `launchctl setenv`. Then restart the agent.
-- **It is waiting.** Usage appears within about a minute of each reply. Click **Sync now** to
-  send at once.
+- **It is waiting.** Usage appears within about a minute of each reply. To send at once, run
+  `tokentally-agent sync`.
 - **Wrong developer name.** Usage goes under the name set on that PC. Check it on the PCs page,
-  and fix it with **Change names** on the PC.
+  and fix it on the PC with `tokentally-agent setup --developer "Right Name"` (it asks for the
+  uninstall password).
 
 ---
 
@@ -141,15 +142,15 @@ The pause hook is one entry in Claude Code's user settings file:
 | Ubuntu, macOS | `~/.claude/settings.json` |
 | Windows | `%USERPROFILE%\.claude\settings.json` |
 
-**"Removed"**: someone deleted the entry, and the agent could not put it back. Click **Repair
-Claude Code connection** in the tray menu, or run `tokentally-agent repair-hook`.
+**"Removed"**: someone deleted the entry, and the agent could not put it back. Run
+`tokentally-agent repair-hook`.
 
 **"Could not be installed"**: usually the settings file is not valid JSON, for example after a
 hand edit. The agent never overwrites a file it cannot read, so it doesn't destroy the developer's
 settings. To fix it:
 
 1. Open the file and correct the JSON. Claude Code also reports the error when it starts.
-2. Click **Repair Claude Code connection**.
+2. Run `tokentally-agent repair-hook`.
 
 Each time the agent changes the file, it first saves a copy in the `backups` folder of its data
 folder (the folder above `logs`). It keeps the last 10 copies.
@@ -176,22 +177,22 @@ first. If the developer is not paused there:
 - The PC may be unable to reach the server, and the installers may be built with
   `TT_FAIL_CLOSED=true`. Then fix the connection. Once it reconnects, prompts are allowed within
   30 seconds.
-- **Emergency only, and only when not in locked mode:** `tokentally-agent remove-hook` removes the
-  hook straight away. The agent puts it back within a minute while it is running, so this is a
-  short-term fix. Find the cause.
+- **Emergency only, and only when not in locked mode:** `tokentally-agent remove-hook` (it asks
+  for the uninstall password) removes the hook straight away. The agent puts it back within a
+  minute while it is running, so this is a short-term fix. Find the cause.
 
 ---
 
-## No tray icon
+## The agent is not running
 
-- **Ubuntu (GNOME):** the AppIndicator extension must be on. See
-  [INSTALL-AGENT.md](INSTALL-AGENT.md#the-tray-icon-on-gnome).
-- **Windows:** the icon may be hidden in the overflow area (the `^` next to the clock). Drag it
-  onto the taskbar to keep it visible.
-- **macOS:** a full menu bar can hide icons behind the notch. Close other menu-bar apps, or use a
-  menu-bar manager.
+There is no icon to look for. Check for the process instead:
 
-Without the icon, start TokenTally again from the app menu, and the window opens.
+- **Ubuntu:** `pgrep -a tokentally-agent`
+- **Windows:** Task Manager → **Details** → `tokentally-agent.exe`
+
+If it is not there, start **TokenTally** from the app menu (Windows: the Start menu). It starts
+silently. If setup was never finished, the setup window opens instead. Then check its log (see
+[Where the logs are](#where-the-logs-are)) for the reason it stopped.
 
 ---
 
@@ -201,9 +202,10 @@ Without the icon, start TokenTally again from the app menu, and the window opens
   update folder: open `http://192.168.2.5:3000/updates/latest.json` in a browser.
 - The installers must be built with `TT_UPDATER_PUBKEY`, and the release signed with the matching
   private key. A PC rejects an update with a wrong signature and keeps its version.
-- PCs check about 2 minutes after starting, then every 6 hours. Use **Check for updates** in the
-  tray menu to check now.
-- Ubuntu never updates by itself. Use **Install update…** in the tray menu.
+- PCs check about 2 minutes after starting, then every 6 hours. Starting the agent again checks
+  sooner.
+- Only the per-user Windows `.exe` updates itself. Ubuntu and `.msi` PCs are updated by
+  installing the new package (see [INSTALL-AGENT.md](INSTALL-AGENT.md)).
 
 ---
 

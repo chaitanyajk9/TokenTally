@@ -4,8 +4,13 @@
 //! repository's `.env` file (local development), and handed to the compiler
 //! with `cargo:rustc-env`, so `env!()` always sees a value (possibly empty).
 //! A release build without `TT_SERVER_URL` fails here, on purpose.
+//!
+//! `TT_UNINSTALL_PASSWORD` is never compiled in: only a salted PBKDF2 hash of
+//! it, as `TT_UNINSTALL_HASH`.
 
 use std::{collections::HashMap, env, fs, path::PathBuf};
+
+include!("src/pbkdf2.rs");
 
 const VARS: &[&str] = &[
     "TT_SERVER_URL",
@@ -13,7 +18,6 @@ const VARS: &[&str] = &[
     "TT_FAIL_CLOSED",
     "TT_LOCKED_MODE",
     "TT_LOCKED_HOOKS_ONLY",
-    "TT_ALLOW_QUIT",
     "TT_POLICY_MAX_AGE_HOURS",
     "TT_UPDATER_PUBKEY",
 ];
@@ -60,6 +64,15 @@ fn main() {
     }
     values.insert("TT_SERVER_URL", url);
 
+    println!("cargo:rerun-if-env-changed=TT_UNINSTALL_PASSWORD");
+    println!("cargo:rerun-if-changed=src/pbkdf2.rs");
+    let password = env::var("TT_UNINSTALL_PASSWORD")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| file.get("TT_UNINSTALL_PASSWORD").cloned())
+        .unwrap_or_default();
+    values.insert("TT_UNINSTALL_HASH", uninstall_hash(&password));
+
     let hours = &values["TT_POLICY_MAX_AGE_HOURS"];
     if !hours.is_empty() && hours.parse::<u32>().map_or(true, |h| h == 0) {
         panic!("TT_POLICY_MAX_AGE_HOURS must be a positive whole number (got {hours:?})");
@@ -68,4 +81,36 @@ fn main() {
     for (var, value) in values {
         println!("cargo:rustc-env={var}={value}");
     }
+}
+
+/// `pbkdf2-sha256$<rounds>$<salt hex>$<hash hex>`, or empty for no password.
+fn uninstall_hash(password: &str) -> String {
+    if password.is_empty() {
+        return String::new();
+    }
+    if password.chars().count() < 10 {
+        panic!("TT_UNINSTALL_PASSWORD must be at least 10 characters.");
+    }
+    // The salt only has to differ between builds, not be secret.
+    use sha2::Digest;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let seed = sha2::Sha256::digest(format!(
+        "{nanos}:{}:{}",
+        std::process::id(),
+        env!("CARGO_PKG_VERSION")
+    ));
+    let salt = &seed[..16];
+    let hash = pbkdf2_sha256(password.as_bytes(), salt, PBKDF2_ROUNDS);
+    format!(
+        "pbkdf2-sha256${PBKDF2_ROUNDS}${}${}",
+        to_hex(salt),
+        to_hex(&hash)
+    )
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
