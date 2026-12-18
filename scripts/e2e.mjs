@@ -196,10 +196,9 @@ try {
   check(report.total === expectShop + expectApi, `team total ${report.total} = ${expectShop + expectApi}`);
   check(report.chats[sidShop] === expectShop, `chat one ${report.chats[sidShop]} = ${expectShop}`);
   check(report.chats[sidApi] === expectApi, `chat two ${report.chats[sidApi]} (with subagent) = ${expectApi}`);
-  check(
-    report.sessions.every((c) => !('workspace' in c) && !('gitBranch' in c)),
-    'no project folder or git branch is recorded',
-  );
+  const projectOf = Object.fromEntries(report.sessions.map((c) => [c.sessionId, c.project]));
+  check(projectOf[sidShop] === 'shop' && projectOf[sidApi] === 'api', 'each chat is recorded with its project name');
+  check(report.sessions.every((c) => !('gitBranch' in c)), 'no git branch is recorded');
 
   const again = agent('sync');
   report = await usage();
@@ -280,7 +279,7 @@ try {
     check(!exported.includes(secret), `server export has no "${secret}"`);
     check(!agentFiles.includes(secret), `agent data folder has no "${secret}"`);
   }
-  check(!/"(shop|api|main)"/.test(exported), 'server export has no project folder or git branch');
+  check(!/"main"/.test(exported), 'server export has no git branch');
 
   // ---- headless: a new reply arrives while it runs; SIGTERM stops it cleanly ----
   if (process.platform !== 'win32') {

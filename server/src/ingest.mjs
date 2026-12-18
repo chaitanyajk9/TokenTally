@@ -164,6 +164,18 @@ function legacyGate(db, deviceId, sessionId) {
   return null;
 }
 
+/**
+ * The project a chat is in, by name only: the agent sends the git
+ * repository's folder name, the extension its workspace folder name. Only the
+ * last part of a path is kept, so a full path is never stored.
+ */
+function projectName(value) {
+  const text = str(value, 1000);
+  if (!text) return null;
+  const name = text.replace(/[\\/]+$/, '').split(/[\\/]/).pop().trim();
+  return name && !name.endsWith(':') ? name.slice(0, 200) : null;
+}
+
 function applySessionStart(db, deviceId, payload, now) {
   const sessionId = str(payload.sessionId, 200);
   if (!sessionId) return REJECTED;
@@ -181,6 +193,7 @@ function applySessionStart(db, deviceId, payload, now) {
     `UPDATE sessions
         SET started_at = COALESCE(MIN(started_at, ?), ?, started_at),
             claude_code_version = COALESCE(?, claude_code_version),
+            workspace = COALESCE(?, workspace),
             recovered = ?,
             state = 'active',
             ended_at = NULL,
@@ -192,6 +205,7 @@ function applySessionStart(db, deviceId, payload, now) {
     str(payload.startedAt, 40),
     str(payload.startedAt, 40),
     str(payload.claudeCodeVersion, 40),
+    projectName(payload.workspace ?? payload.project),
     payload.recovered ? 1 : 0,
     now,
     sessionId,
@@ -391,24 +405,26 @@ function applyUsageSlots(db, deviceId, payload, now) {
     db.prepare('UPDATE sessions SET device_id = ? WHERE session_id = ?').run(deviceId, sessionId);
     session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId);
   }
-  // A project folder or git branch sent by an older agent or the extension
-  // is ignored: the server does not record which project anyone works on.
+  // The project's name (the newest one wins: a chat can move); a git branch
+  // sent by an older agent is ignored.
+  const project = projectName(payload.project ?? payload.workspace);
   const firstAt = pastInstant(payload.firstAt, now);
   const lastAt = pastInstant(payload.lastAt, now);
   if (!session) {
     // History from a chat this server never heard about: it is over, not live.
     db.prepare(
-      `INSERT INTO sessions (session_id, device_id, state, started_at, ended_at,
+      `INSERT INTO sessions (session_id, device_id, state, started_at, ended_at, workspace,
                              first_seen_at, updated_at, finalized)
-       VALUES (?, ?, 'ended', ?, ?, ?, ?, 0)`,
-    ).run(sessionId, deviceId, firstAt, lastAt, now, now);
+       VALUES (?, ?, 'ended', ?, ?, ?, ?, ?, 0)`,
+    ).run(sessionId, deviceId, firstAt, lastAt, project, now, now);
   } else {
     db.prepare(
       `UPDATE sessions
           SET started_at = CASE WHEN ? IS NOT NULL AND (started_at IS NULL OR ? < started_at)
-                                THEN ? ELSE started_at END
+                                THEN ? ELSE started_at END,
+              workspace = COALESCE(?, workspace)
         WHERE session_id = ?`,
-    ).run(firstAt, firstAt, firstAt, sessionId);
+    ).run(firstAt, firstAt, firstAt, project, sessionId);
   }
 
   const upsert = db.prepare(SLOT_UPSERT);

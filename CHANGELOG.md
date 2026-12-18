@@ -4,6 +4,13 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## 0.1.4 (2026-12-18)
 
+- The Live page shows the project each chat works in: the name of its git
+  repository (work in `shop/src/api` shows as `shop`), or of its folder
+  outside a repository. Only the name leaves the PC, never the folder's path,
+  and the git branch is still not read. Needs this agent version; the old
+  extension's workspace name is shown too.
+- PCs can no longer be removed from the dashboard, so usage history is never
+  deleted there. Use Block to stop a PC reporting.
 - The Team page no longer says "Claude Code is paused on all their PCs" just
   because a pause was set. It now checks each PC: whether its agent reported
   the pause, and whether Claude Code was still used there more than five

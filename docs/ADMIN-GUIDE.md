@@ -25,7 +25,7 @@ Open the server address in a browser, for example `http://192.168.2.5:3000`.
 
 | Password | Can |
 |---|---|
-| Admin | See everything, pause and resume, log PCs out, approve, block and remove PCs, change the passwords |
+| Admin | See everything, pause and resume, log PCs out, approve and block PCs, change the passwords |
 | Viewer (optional) | See Live, Usage, Team and Audit, without the controls. Change nothing. |
 
 Developers have no dashboard access and nothing to click on their PCs: the agent runs in the
@@ -58,13 +58,14 @@ and the viewer password are not touched.
 
 | Page | What it shows |
 |---|---|
-| **Live** | Who is using Claude Code today, and whether each session is working or idle |
+| **Live** | Who is using Claude Code today, in which project (the git repository's name), and whether each session is working or idle |
 | **Usage** | Tokens recorded per developer by week (Tuesday to Monday), month or all time, a ranking, and usage by model |
-| **Team** | One card per developer: whether they are working now, tokens today, this week and all time, and whether they are paused. Under it, each of their PCs with its health (see [PC health](#pc-health)), tokens and sessions. Admins also get the controls here: **Pause** and **Resume** per developer; **Approve**, **Block**, **Unblock**, **Log out** and **Remove** per PC. Viewers see the page without the controls. Search by name, or show only who is working now, who needs attention, or who is paused. |
+| **Team** | One card per developer: whether they are working now, tokens today, this week and all time, and whether they are paused. Under it, each of their PCs with its health (see [PC health](#pc-health)), tokens and sessions. Admins also get the controls here: **Pause** and **Resume** per developer; **Approve**, **Block**, **Unblock** and **Log out** per PC. Viewers see the page without the controls. Search by name, or show only who is working now, who needs attention, or who is paused. |
 | **Audit** | Every admin action and its result |
 | **Settings** (admin) | Change the admin password; turn the viewer login on, change it or turn it off |
 
-TokenTally does not record which project or git branch anyone works on.
+TokenTally records the name of the project each chat works in (the git repository's folder
+name, shown on the Live page), but not folder paths or git branches.
 
 ---
 
@@ -158,9 +159,8 @@ register at all.
 **Block** stops a PC reporting usage. Its usage so far is kept. A blocked PC cannot register
 again until you click **Unblock**.
 
-**Remove** deletes the PC **and all usage recorded from it**. This cannot be undone. Use it
-only for test PCs or mistakes. If TokenTally is still installed on that PC, it registers again as
-a new PC. To keep a retired PC's history, leave it, or block it.
+PCs are never removed from the dashboard, so usage history is never lost. Block a retired PC to
+stop it reporting and to keep it from being flagged.
 
 ---
 

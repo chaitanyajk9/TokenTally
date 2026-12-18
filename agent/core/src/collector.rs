@@ -235,12 +235,15 @@ impl CollectorState {
             .and_then(|t| t.cursor.version.clone())
     }
 
-    /// The oldest and newest reply of a session, across all its files.
-    fn span(&self, session: &str) -> (Option<i64>, Option<i64>) {
-        let files: Vec<&FileCursor> = self.files_of(session).collect();
+    /// The oldest and newest reply of a session across all its files, and the
+    /// project of the most recently written one.
+    fn span(&self, session: &str) -> (Option<i64>, Option<i64>, Option<String>) {
+        let mut files: Vec<&FileCursor> = self.files_of(session).collect();
+        files.sort_by_key(|c| std::cmp::Reverse(c.last_at));
         let first = files.iter().filter_map(|c| c.first_at).min();
         let last = files.iter().filter_map(|c| c.last_at).max();
-        (first, last)
+        let project = files.iter().find_map(|c| c.project.clone());
+        (first, last, project)
     }
 
     /// `usage.slots` events for sessions with changed slots. Unless `force`,
@@ -258,7 +261,7 @@ impl CollectorState {
         let mut events = Vec::new();
         for session in due {
             let pending: Vec<i64> = self.sessions[&session].pending.iter().copied().collect();
-            let (first, last) = self.span(&session);
+            let (first, last, project) = self.span(&session);
             for chunk in pending.chunks(SLOTS_PER_EVENT) {
                 let slots: Vec<serde_json::Value> = chunk
                     .iter()
@@ -277,6 +280,7 @@ impl CollectorState {
                     "sessionId": session,
                     "firstAt": first.map(iso),
                     "lastAt": last.map(iso),
+                    "project": project,
                     "slots": slots,
                 });
                 events.push(Event::new(

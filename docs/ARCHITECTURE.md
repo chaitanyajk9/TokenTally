@@ -115,14 +115,18 @@ rescan every 60 s as a safety net (notify misses events on some filesystems). It
 - `projects/*/<sid>/subagents/*.jsonl`: the session ID is `<sid>` (F2, F3). **See open question Q1.**
 
 **Minimal parse (no-content guarantee).** Each line is deserialised with serde into a struct that
-has *only* these fields: `type`, `timestamp`, `sessionId`, `version`, `requestId`,
+has *only* these fields: `type`, `timestamp`, `cwd`, `sessionId`, `version`, `requestId`,
 `message.id`, `message.model`, and `message.usage.{input_tokens, output_tokens,
 cache_creation_input_tokens, cache_read_input_tokens, output_tokens_details.thinking_tokens}`.
-Every other field, including `message.content`, `cwd` and `gitBranch`, is skipped by serde and
-never allocated. *Changed 2026-12-18: the project folder's name and the git branch are no
-longer read or sent.* The no-content-leak test feeds lines that contain secret-looking strings
-in content, tool inputs, titles and the cwd path, and asserts that none of them, nor the folder
-name or branch, appear in the serialised queue files or the HTTP body.
+Every other field, including `message.content` and `gitBranch`, is skipped by serde and never
+allocated. `cwd` is used only to name the project: the folder name of the git repository it is
+in (the nearest folder above it holding `.git`, but not the home folder or above it), else its
+own folder name. Only that name is sent (`project` on `usage.slots`); the path stays in memory.
+*Changed 2026-12-18: 0.1.2 stopped reading the folder; 0.1.4 reads it again for the project
+name only, for the Live page. The git branch is still not read.* The no-content-leak test feeds
+lines that contain secret-looking strings in content, tool inputs, titles and the cwd path, and
+asserts that none of them, nor the path or branch, appear in the serialised queue files or the
+HTTP body, and that the project name does.
 
 **Incremental read, per file.** The cursor is `{offset, size, head_fp, seen_ids, file_slots}`.
 - `head_fp` is a SHA-256 of the first 1 KiB, set once the file reaches 1 KiB. The file is treated
@@ -387,7 +391,7 @@ POST /api/v1/devices/events
 
 | kind | payload | server effect |
 |---|---|---|
-| `usage.slots` | `{sessionId, firstAt, lastAt, slots:[{start, lastAt, totals:{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, thinkingTokens}, messages, models:{name:count}}]}` (≤ 200 slots) | Upsert each slot (absolute), then recompute the session totals from the slots. A `project`, `workspace` or `gitBranch` sent by an older agent or the extension is ignored; schema v5 cleared the `sessions.workspace` and `git_branch` columns. |
+| `usage.slots` | `{sessionId, firstAt, lastAt, slots:[{start, lastAt, totals:{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, thinkingTokens}, messages, models:{name:count}}]}` (≤ 200 slots) | Upsert each slot (absolute), then recompute the session totals from the slots. `project` (the agent) or `workspace` (the extension) is stored in `sessions.workspace` as a name only (the last part of a path); the newest wins. `gitBranch` is ignored. |
 | `session.activity` (new) | `{sessionId, state: "working"\|"idle"\|"ended", at}` | Updates **only** `sessions.state` and `updated_at`, never token columns. It drives the Live page. The agent sends `working` on the first new reply after a quiet spell, `idle` after 10 min with none, and `ended` after 60 min. |
 | legacy `session.start`, `usage.delta`, `session.update`, `session.end` | as in ClaudeWatch | Unchanged, for extension PCs |
 
@@ -542,7 +546,7 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 | `GET /admin/controls` (the same as `/admin/team`, kept for scripts) | admin |
 | `GET /admin/audit?limit&before` | viewer+ |
 | `POST /admin/developers/pause {developer, message}`, `POST /admin/developers/resume {developer}` | admin |
-| `POST /admin/devices/{id} {action: logout\|forget\|approve\|reject\|revoke\|setDeveloper}` | admin |
+| `POST /admin/devices/{id} {action: logout\|approve\|reject\|revoke\|setDeveloper}` | admin |
 | `GET /admin/export`, `GET /admin/export.csv` | viewer+ |
 | `GET /admin/settings`, `POST /admin/settings/password {role, current?, password}`, `POST /admin/settings/viewer/remove` | admin. Changing the admin password needs the current one. |
 | `GET /healthz` | None. Returns `{ok, db, version, uptimeS}`, and 503 if the DB check fails. |
@@ -576,9 +580,9 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 
 | Page | Source | Notes |
 |---|---|---|
-| **Live** | ClaudeWatch `liveSessions`, ported | Today only. Agent sessions get their working/idle state from `session.activity`. |
+| **Live** | ClaudeWatch `liveSessions`, ported | Today only. Agent sessions get their working/idle state from `session.activity`. Each card shows the chat's project name (`sessions.workspace`). |
 | **Usage** | ClaudeWatch `periodUsage` and `renderUsage`, ported | Week, Month, All time, Ranking and Usage by model. Weeks run Tuesday to Monday. The cache-share note is kept. Wording is always "tokens recorded". |
-| **Team** (viewer+) | `/admin/team`, plus the dashboard data for usage | One card per developer: working now, tokens today, this week and all time, and the pause state. Under it, a table of their PCs: OS, TokenTally and Claude Code versions, online or last seen, hook status, logged in, backlog, all-time tokens and sessions, with problems and warnings written under the row. A PC is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. PCs with no developer name get their own card. Search and filters (working now, needs attention, paused) work without reloading. Admins also get Pause/Resume with an optional message per developer, and per PC Approve/Block (pending), Block (approved), Unblock (blocked), Log out and Remove, each risky one with a confirm dialog. *Changed 2026-12-18: this replaces the Developers, PCs and Controls pages, and the Projects page was removed.* |
+| **Team** (viewer+) | `/admin/team`, plus the dashboard data for usage | One card per developer: working now, tokens today, this week and all time, and the pause state. Under it, a table of their PCs: OS, TokenTally and Claude Code versions, online or last seen, hook status, logged in, backlog, all-time tokens and sessions, with problems and warnings written under the row. A PC is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. PCs with no developer name get their own card. Search and filters (working now, needs attention, paused) work without reloading. Admins also get Pause/Resume with an optional message per developer, and per PC Approve/Block (pending), Block (approved), Unblock (blocked) and Log out, each risky one with a confirm dialog. There is no Remove: usage history is never deleted from the dashboard (*changed 2026-12-18*). *Changed 2026-12-18: this replaces the Developers, PCs and Controls pages, and the Projects page was removed.* |
 | **Audit log** (new) | `audit` | Time, actor (`admin` / `viewer` / device name), action, target and result. Paginated. |
 
 ---

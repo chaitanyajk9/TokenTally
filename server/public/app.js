@@ -10,7 +10,7 @@
  *                usage per developer by day, week or month, and the all-time
  *                ranking (filters of one usage page)
  *   #team        every developer and their PCs: usage, health, problems;
- *                admins also pause or resume, approve, block, log out, remove
+ *                admins also pause or resume, approve, block and log out
  *   #audit       every admin action and its result
  *   #settings    change the admin password; set or turn off the viewer one (admin)
  *
@@ -283,6 +283,12 @@ function sessionCard(s) {
         idle ? 'Idle' : 'Working',
       ]),
     ]),
+    el('div', { class: 'project', title: 'The git repository (or folder) this chat works in' }, [
+      el('span', { class: 'project-label', text: 'Project' }),
+      s.project
+        ? el('span', { class: 'project-name', text: s.project })
+        : el('span', { class: 'project-name unknown', text: 'Not reported yet' }),
+    ]),
     el('div', { class: 'session-figures' }, [
       el('div', {}, [
         el('div', { class: 'fig-value', text: compact(todayTokens) }),
@@ -423,7 +429,7 @@ function renderLive(data) {
     stats,
     section(
       'Active sessions',
-      "Who has Claude Code open, on which PC, and what each session has used today. A chat reopened from an earlier day counts only today's usage.",
+      "Who has Claude Code open, on which PC and project, and what each session has used today. A chat reopened from an earlier day counts only today's usage.",
       cards,
     ),
     t >= 0
@@ -1290,25 +1296,6 @@ function logoutButton(pc) {
   });
 }
 
-function removeButton(pc) {
-  return el('button', {
-    class: 'btn small ghost-danger',
-    type: 'button',
-    disabled: admin.team.busy,
-    text: 'Remove',
-    title: 'Remove this PC and the usage recorded from it',
-    onclick: () => {
-      if (
-        window.confirm(
-          `Remove ${pc.pcName} and all usage recorded from it?\n\nThis cannot be undone. If TokenTally is still installed there, the PC registers again as new.`,
-        )
-      ) {
-        deviceAction(pc, 'forget', `${pc.pcName} was removed.`);
-      }
-    },
-  });
-}
-
 /**
  * What the dashboard data says about each PC (tokens, open chats) and each
  * developer (today and this week), keyed for the Team page.
@@ -1385,7 +1372,7 @@ function pcRows(pc, use) {
     el('td', { class: 'num', text: num(use?.sessions ?? 0) }),
     isAdmin()
       ? el('td', { class: 'pc-actions' }, [
-          el('div', {}, [...accessButtons(pc), pc.status === 'approved' ? logoutButton(pc) : null, removeButton(pc)]),
+          el('div', {}, [...accessButtons(pc), pc.status === 'approved' ? logoutButton(pc) : null]),
         ])
       : null,
   ]);

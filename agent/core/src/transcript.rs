@@ -3,11 +3,12 @@
 //! ## What is read
 //!
 //! Each line is deserialised into [`Line`], which names only usage metadata:
-//! the line type, timestamp, Claude Code version, message id, request id,
-//! model and the token counts. serde skips every other field without keeping
-//! it, so prompt text, replies, code, tool inputs and outputs, Claude Code's
-//! generated chat titles, the working folder and the git branch never enter
-//! the agent.
+//! the line type, timestamp, working folder, Claude Code version, message id,
+//! request id, model and the token counts. serde skips every other field
+//! without keeping it, so prompt text, replies, code, tool inputs and
+//! outputs, Claude Code's generated chat titles and the git branch never
+//! enter the agent. Only the project's *name* (the git repository's folder
+//! name, not its path) leaves this module.
 //!
 //! ## Counting rules (verified on real transcripts, see docs/ARCHITECTURE.md F4)
 //!
@@ -42,8 +43,9 @@ struct Line {
     #[serde(rename = "type")]
     kind: Option<String>,
     timestamp: Option<String>,
-    // The working folder (`cwd`) and git branch on each line are not read:
-    // TokenTally does not record which project anyone works on.
+    /// The working folder, read only to name the project (see [`project_name`]).
+    cwd: Option<String>,
+    // The git branch on each line is not read.
     version: Option<String>,
     #[serde(rename = "requestId")]
     request_id: Option<String>,
@@ -85,6 +87,14 @@ pub struct FileCursor {
     pub seen: HashSet<String>,
     /// This file's usage per slot start (ms).
     pub slots: BTreeMap<i64, Slot>,
+    /// The project's name: the folder name of the git repository the newest
+    /// reply was made in (or of the working folder outside a repository).
+    #[serde(default)]
+    pub project: Option<String>,
+    /// The working folder `project` was worked out from; kept in memory only,
+    /// so the repository is looked up once per folder, not once per line.
+    #[serde(skip)]
+    cwd: Option<String>,
     pub version: Option<String>,
     /// Oldest and newest counted reply, ms.
     pub first_at: Option<i64>,
@@ -105,6 +115,33 @@ pub struct ReadOutcome {
     pub reset: bool,
     /// Lines that were not valid JSON.
     pub bad_lines: u32,
+}
+
+/// The last part of a path, on any OS's path syntax.
+fn folder_name(path: &str) -> Option<String> {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|s| !s.is_empty() && !s.ends_with(':'))
+        .map(|s| s.chars().take(200).collect())
+}
+
+/// The project name for a working folder: the folder name of the git
+/// repository it is in, so work in `shop/src/api` shows as `shop`. Outside a
+/// repository, the working folder's own name. A repository at the home
+/// folder or above it (a dotfiles repository) does not count.
+pub fn project_name(cwd: &str) -> Option<String> {
+    let path = Path::new(cwd);
+    let home = dirs::home_dir();
+    let root = path
+        .ancestors()
+        .filter(|p| !p.as_os_str().is_empty())
+        .take_while(|p| home.as_deref().is_none_or(|h| !h.starts_with(p)))
+        .find(|p| p.join(".git").exists());
+    match root {
+        Some(root) => folder_name(&root.to_string_lossy()),
+        None => folder_name(cwd),
+    }
 }
 
 fn head_hash(file: &mut File, len: u64) -> io::Result<String> {
@@ -201,6 +238,12 @@ impl FileCursor {
             if line.kind.as_deref() != Some("assistant") {
                 continue;
             }
+            if let Some(cwd) = line.cwd.filter(|c| !c.is_empty()) {
+                if self.cwd.as_deref() != Some(cwd.as_str()) {
+                    self.project = project_name(&cwd);
+                    self.cwd = Some(cwd);
+                }
+            }
             if let Some(version) = line.version.filter(|v| !v.is_empty()) {
                 self.version = Some(version.chars().take(40).collect());
             }
@@ -253,4 +296,55 @@ impl FileCursor {
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_name;
+
+    #[test]
+    fn project_is_the_git_repository_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("shop");
+        let deep = repo.join("src").join("api");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        assert_eq!(
+            project_name(&deep.to_string_lossy()).as_deref(),
+            Some("shop")
+        );
+        assert_eq!(
+            project_name(&repo.to_string_lossy()).as_deref(),
+            Some("shop")
+        );
+        // A worktree or submodule has a .git file instead of a folder.
+        let worktree = dir.path().join("shop-fix");
+        std::fs::create_dir_all(worktree.join("lib")).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../shop/.git/worktrees/x").unwrap();
+        assert_eq!(
+            project_name(&worktree.join("lib").to_string_lossy()).as_deref(),
+            Some("shop-fix")
+        );
+        // Outside a repository: the folder's own name.
+        let plain = dir.path().join("notes").join("drafts");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(
+            project_name(&plain.to_string_lossy()).as_deref(),
+            Some("drafts")
+        );
+    }
+
+    #[test]
+    fn project_name_of_paths_from_any_os() {
+        assert_eq!(
+            project_name("/no/such/place/billing/").as_deref(),
+            Some("billing")
+        );
+        assert_eq!(
+            project_name(r"C:\Users\Ada\no-such\shop").as_deref(),
+            Some("shop")
+        );
+        assert_eq!(project_name("/"), None);
+        assert_eq!(project_name(r"C:\"), None);
+    }
 }

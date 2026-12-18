@@ -51,8 +51,8 @@ describe('event ingestion', () => {
     });
     assert.equal(result, APPLIED);
     const row = session(db);
-    assert.equal(row.workspace, null, 'the project folder is not recorded');
-    assert.equal(row.git_branch, null, 'nor the git branch');
+    assert.equal(row.workspace, 'project', 'the project is recorded by name');
+    assert.equal(row.git_branch, null, 'the git branch is not recorded');
     assert.equal(row.state, 'active');
     assert.equal(row.finalized, 0);
   });

@@ -257,7 +257,7 @@ describe('device API with approval required', () => {
     assert.equal(row.output_tokens, 200);
     assert.equal(row.cache_read_tokens, 5000);
     assert.equal(row.thinking_tokens, null);
-    assert.equal(row.workspace, null, 'the project folder is not recorded');
+    assert.equal(row.workspace, 'project', 'the project is recorded by name');
     assert.equal(row.git_branch, null, 'nor the git branch');
 
     // Re-sending the identical batch must be recognised as duplicates.

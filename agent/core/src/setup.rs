@@ -52,11 +52,13 @@ What is collected:
   - token counts by type (input, output, cache write, cache read)
   - number of replies, model names, and when they happened
   - chat (session) ids
+  - the name of the project you work in (the git repository's folder name,
+    not its path)
   - Claude Code version, PC name, your name, and the operating system
 
 What is never collected:
   - your prompts, Claude's replies, code, file contents, tool inputs or outputs
-  - which project or folder you work in, or your git branch
+  - the folder's full path, or your git branch
   - anything from claude.ai, the Claude desktop app, browsers or other tools
   - your Claude login. It is never read or copied.
 

@@ -161,8 +161,9 @@ fn streaming_duplicates_count_once() {
     assert_eq!(slot["totals"]["inputTokens"], 11);
     assert_eq!(slot["totals"]["cacheReadInputTokens"], 2100);
     assert_eq!(slot["models"], json!({ "claude-opus-5-5": 2 }));
-    // The working folder and git branch on each line are never reported.
-    assert!(events[0]["payload"].get("project").is_none());
+    // The project is reported by name only (this folder is not in a git
+    // repository, so its own name); the git branch never is.
+    assert_eq!(events[0]["payload"]["project"], "billing");
     assert!(events[0]["payload"].get("gitBranch").is_none());
 
     // The same message appearing again later (another streamed line) is not new.
@@ -471,7 +472,7 @@ fn activity_reports_working_then_idle_then_ended() {
 /// Rule 1: usage metadata only, never content. Secret-looking text in
 /// prompts, replies, tool inputs and outputs, titles and the folder path must
 /// not reach the queue on disk or the body sent to the server, and neither
-/// may the project folder's name or the git branch.
+/// may the folder's path or the git branch (only the project's name may).
 #[test]
 fn no_content_leaks_into_what_is_stored_or_sent() {
     let f = Fixture::new();
@@ -519,14 +520,25 @@ fn no_content_leaks_into_what_is_stored_or_sent() {
             "collector state leaks {secret}"
         );
     }
-    // The state file stays on the PC and names transcript files by path, and
-    // Claude Code names its folders after the project. What leaves the PC,
-    // and what waits to leave it, has neither the folder nor the branch.
+    // What leaves the PC, and what waits to leave it, has the project's name
+    // but not the folder's path or the branch. (The state file stays on the
+    // PC and names transcript files by path.)
     for (what, text) in [("request body", &body), ("queue file", &stored)] {
         assert!(!text.contains("/home/ada"), "{what} has the folder path");
-        assert!(!text.contains("billing"), "{what} has the project folder");
+        assert!(
+            !text.contains("secret-client-path"),
+            "{what} has the folder path"
+        );
+        assert!(
+            text.contains("\"billing\""),
+            "{what} lacks the project name"
+        );
         assert!(!text.contains("\"main\""), "{what} has the git branch");
     }
+    assert!(
+        !state_file.contains("secret-client-path"),
+        "collector state has the working folder"
+    );
     assert!(
         !state_file.contains("\"main\""),
         "collector state has the git branch"

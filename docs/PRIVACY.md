@@ -32,6 +32,7 @@ For each reply Claude Code receives, only:
 | When it happened, in 15-minute blocks | `2026-12-18 10:15–10:30` |
 | The chat (session) ID | `3f2c…` (a random ID Claude Code makes) |
 | Claude Code's version | `2.1.346` |
+| The project's name: the folder name of the git repository the chat works in (or of the folder, outside a repository) | `shop` |
 
 About the PC:
 
@@ -50,9 +51,8 @@ times above.
 - **Your prompts**: what you type to Claude.
 - **Claude's replies**: text, code, explanations.
 - **Your code and files**: their contents and names.
-- **Which project you work on**: no folder name or path, and no git branch.
-  (Servers that ran an earlier version kept project folder names and
-  branches; version 0.1.2 of the server deletes them.)
+- **Folder paths and git branches**: only the project's name is sent, never
+  where it is on the PC, and never the branch.
 - **Tool use**: commands Claude ran, files it read or edited, search
   results, and anything a tool returned.
 - **Chat titles and summaries.**
@@ -88,7 +88,6 @@ On your PC, TokenTally keeps:
 | **Pause** you | Claude Code shows "Paused by your manager." and the manager's message instead of sending new prompts, on all your PCs, within about a minute. Nothing else is blocked. |
 | **Resume** you | Claude Code works again within about a minute. |
 | **Log out** a PC | TokenTally runs `claude auth logout` on that PC, and deletes the saved Claude Code login if one is left. You log in again to continue. The login is deleted, never read or sent. |
-| Remove a PC | The PC and its recorded usage are deleted from the server. |
 
 Every pause, resume and log out is written to an audit log, with who did it
 and when.

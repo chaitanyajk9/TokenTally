@@ -422,15 +422,17 @@ describe('usage slots from the PC', () => {
     addDevice(db, ADA, 'ada-pc', 'Ada', new Date(now - 30_000).toISOString());
     send(db, ADA, 'usage.slots', day(6, 11), {
       sessionId: 'old',
-      workspace: 'shop',
+      project: '/home/ada/clients/shop/',
       firstAt: day(0, 9),
       lastAt: day(0, 9, 40),
       slots: [slot(day(0, 9), 500, 4), slot(day(0, 9, 30), 300, 2)],
     });
     assert.equal(liveSessions(db, now, day(6, 0)).length, 0);
     const row = db.prepare('SELECT state, workspace, started_at FROM sessions').get();
-    assert.deepEqual({ ...row }, { state: 'ended', workspace: null, started_at: day(0, 9) });
+    assert.deepEqual({ ...row }, { state: 'ended', workspace: 'shop', started_at: day(0, 9) });
     assert.equal(periodUsage(db, WEEK).team[0].tokens, 800);
+    // A path is cut down to its last part: only the name is kept.
+    assert.ok(!JSON.stringify(db.prepare('SELECT * FROM sessions').all()).includes('/home/ada'));
   });
 
   test("a PC cannot write slots into another PC's session", () => {

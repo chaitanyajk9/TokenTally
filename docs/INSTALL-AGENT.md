@@ -218,7 +218,7 @@ Uninstalling needs the **uninstall password**. Without it, nothing is removed.
 
 It removes the agent, its pause hook from Claude Code's settings, its saved token, its data folder
 and its autostart entry. Claude Code itself, its settings and the sign-in are not touched. Usage
-that was already sent stays on the server. An admin can remove the PC on the dashboard.
+that was already sent stays on the server. An admin can block the PC on the dashboard.
 
 **Ubuntu** (in a terminal, as an administrator):
 

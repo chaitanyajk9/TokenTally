@@ -51,6 +51,8 @@ function sessionRow(row) {
     finalized: row.finalized === 1,
     recovered: row.recovered === 1,
     claudeCodeVersion: row.claude_code_version,
+    // The project's name only (see ingest.mjs projectName).
+    project: row.workspace ?? null,
     updatedAt: row.updated_at,
   };
 }

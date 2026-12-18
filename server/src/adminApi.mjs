@@ -160,22 +160,8 @@ export async function handleDeviceAction(ctx, req, res, deviceId, session) {
       break;
     }
 
-    case 'forget':
-      // "Remove PC": the PC and everything attributed to it. Irreversible, so
-      // the dashboard asks for confirmation first.
-      db.exec('BEGIN');
-      try {
-        for (const table of ['events', 'usage_ledger', 'usage_slots', 'sessions', 'device_commands']) {
-          db.prepare(`DELETE FROM ${table} WHERE device_id = ?`).run(deviceId);
-        }
-        db.prepare('DELETE FROM devices WHERE device_id = ?').run(deviceId);
-        db.exec('COMMIT');
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
-      audit(db, actor, 'device.remove', deviceId, note, { target });
-      break;
+    // There is no "remove PC": usage history is never deleted from the
+    // dashboard. Block a PC to stop it reporting.
 
     default:
       return sendJson(res, 400, { error: `Unsupported action "${action}".` });

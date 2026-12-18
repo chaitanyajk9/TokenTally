@@ -308,12 +308,9 @@ describe('controls', () => {
     assert.equal((await call('GET', '/admin/audit')).status, 401);
   });
 
-  test('removing a PC is audited and drops its commands', async () => {
+  test('a PC cannot be removed: its usage history is kept', async () => {
     const res = await call('POST', `/admin/devices/${ADA2}`, { action: 'forget' }, admin);
-    assert.equal(res.status, 200);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM device_commands WHERE device_id = ?').get(ADA2).n, 0);
-    const entry = (await call('GET', '/admin/audit', null, viewer)).body.entries[0];
-    assert.equal(entry.action, 'device.remove');
-    assert.equal(entry.target, 'ada-desktop');
+    assert.equal(res.status, 400);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM devices WHERE device_id = ?').get(ADA2).n, 1);
   });
 });

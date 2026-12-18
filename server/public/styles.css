@@ -414,6 +414,36 @@ h2 {
   font-size: 1.02rem;
 }
 
+.project {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: 8px;
+}
+
+.project-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.project-name {
+  font-weight: 650;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.project-name.unknown {
+  font-weight: 400;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
 .session-figures {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

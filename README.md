@@ -10,9 +10,10 @@ The dashboard shows:
 An administrator can also **pause** a developer, **resume** them, or **log a
 PC out** of Claude Code.
 
-It records **usage metadata only**: token counts, model names and times. It
-never reads, stores or sends prompts, Claude's replies, code, file contents,
-tool input and output, or which project or git branch anyone works on. See
+It records **usage metadata only**: token counts, model names, times and the
+name of the project (git repository) each chat works in. It never reads,
+stores or sends prompts, Claude's replies, code, file contents, tool input and
+output, folder paths or git branches. See
 [docs/PRIVACY.md](docs/PRIVACY.md) for the full list.
 
 The figures are *tokens recorded*. They are not your Claude plan's usage
