@@ -115,13 +115,14 @@ rescan every 60 s as a safety net (notify misses events on some filesystems). It
 - `projects/*/<sid>/subagents/*.jsonl`: the session ID is `<sid>` (F2, F3). **See open question Q1.**
 
 **Minimal parse (no-content guarantee).** Each line is deserialised with serde into a struct that
-has *only* these fields: `type`, `timestamp`, `sessionId`, `cwd`, `gitBranch`, `version`,
-`requestId`, `message.id`, `message.model`, and `message.usage.{input_tokens, output_tokens,
+has *only* these fields: `type`, `timestamp`, `sessionId`, `version`, `requestId`,
+`message.id`, `message.model`, and `message.usage.{input_tokens, output_tokens,
 cache_creation_input_tokens, cache_read_input_tokens, output_tokens_details.thinking_tokens}`.
-Every other field, including `message.content`, is skipped by serde and never allocated. Only
-`basename(cwd)` leaves this function; the full path does not. The no-content-leak test feeds
-lines that contain secret-looking strings in content, tool inputs, titles and the cwd path, and
-asserts that none of them appear in the serialised queue files or the HTTP body.
+Every other field, including `message.content`, `cwd` and `gitBranch`, is skipped by serde and
+never allocated. *Changed 2026-12-18: the project folder's name and the git branch are no
+longer read or sent.* The no-content-leak test feeds lines that contain secret-looking strings
+in content, tool inputs, titles and the cwd path, and asserts that none of them, nor the folder
+name or branch, appear in the serialised queue files or the HTTP body.
 
 **Incremental read, per file.** The cursor is `{offset, size, head_fp, seen_ids, file_slots}`.
 - `head_fp` is a SHA-256 of the first 1 KiB, set once the file reaches 1 KiB. The file is treated
@@ -339,7 +340,7 @@ Commands are executed at most once: the agent records completed command IDs in `
   prompt, or, on Windows without a terminal, a small password window (`password_window.rs`, a
   second short-lived Tauri app that gives up after 10 minutes). A wrong password costs 2 s.
   Without a built-in hash nothing is asked. This stops the normal ways to switch TokenTally off;
-  it cannot stop an administrator of the PC deleting files, which the PCs page then shows as a
+  it cannot stop an administrator of the PC deleting files, which the Team page then shows as a
   silent PC.
 - **Updates** (`updates.rs`): `tauri-plugin-updater` reads `<TT_SERVER_URL>/updates/latest.json`.
   - Its settings are added to the app's config at start (`Context::config_mut`), because they
@@ -386,12 +387,12 @@ POST /api/v1/devices/events
 
 | kind | payload | server effect |
 |---|---|---|
-| `usage.slots` | `{sessionId, project, gitBranch, firstAt, lastAt, slots:[{start, lastAt, totals:{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, thinkingTokens}, messages, models:{name:count}}]}` (≤ 200 slots) | Upsert each slot (absolute), then recompute the session totals from the slots. `project` is stored in `sessions.workspace` (the same column ClaudeWatch uses). |
+| `usage.slots` | `{sessionId, firstAt, lastAt, slots:[{start, lastAt, totals:{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, thinkingTokens}, messages, models:{name:count}}]}` (≤ 200 slots) | Upsert each slot (absolute), then recompute the session totals from the slots. A `project`, `workspace` or `gitBranch` sent by an older agent or the extension is ignored; schema v5 cleared the `sessions.workspace` and `git_branch` columns. |
 | `session.activity` (new) | `{sessionId, state: "working"\|"idle"\|"ended", at}` | Updates **only** `sessions.state` and `updated_at`, never token columns. It drives the Live page. The agent sends `working` on the first new reply after a quiet spell, `idle` after 10 min with none, and `ended` after 60 min. |
 | legacy `session.start`, `usage.delta`, `session.update`, `session.end` | as in ClaudeWatch | Unchanged, for extension PCs |
 
 Limits:
-- Strings are truncated (session ID ≤ 200, project ≤ 200, model ≤ 120).
+- Strings are truncated (session ID ≤ 200, model ≤ 120).
 - Token values must be integers in 0 … 10⁹ per slot.
 - `slots.length` ≤ 500 is accepted (the agent sends ≤ 200).
 - Slot `start` must sit on a 15-minute boundary, and nothing dated more than 5 minutes in the
@@ -477,12 +478,19 @@ ALTER TABLE audit ADD COLUMN result TEXT;                 -- ok | failed | pendi
 CREATE INDEX idx_slots_session ON usage_slots (session_id);
 ```
 
+**Version 5** (2026-12-18) stops keeping which project anyone works on:
+
+```sql
+UPDATE sessions SET workspace = NULL, git_branch = NULL;  -- the columns stay, unused
+DROP INDEX IF EXISTS idx_sessions_workspace;
+```
+
 - `usage_slots.models` currently holds a JSON array. New rows store a `{name: count}` object, and
   readers (`rowModel`) accept both forms.
 - The **import** (`npm run import -- /path/to/claudewatch.db`):
   1. Refuses if the target database already holds devices.
   2. Copies the source with `VACUUM INTO` (consistent even while ClaudeWatch is running).
-  3. Opens it, which runs migrations v0→v4.
+  3. Opens it, which runs migrations v0→v5.
   4. Prints the counts.
 
   The source file is opened read-only and never modified.
@@ -514,8 +522,9 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 | `GET /login`, `POST /auth/login {password}`, `POST /auth/logout`, `GET /auth/me` | The password decides the role. `/auth/me` returns `{role, csrfToken}`. |
 | `GET /` + static dashboard | Any logged-in role; otherwise a redirect to `/login` |
 | `GET /admin/dashboard` (Live and Usage, as in ClaudeWatch) | viewer+ |
-| `GET /admin/projects?from&to&developer`, `GET /admin/projects.csv` | viewer+ |
+| `GET /admin/team` (developers with pause state and PCs with health, for the Team page) | viewer+ |
 | `GET /admin/pcs` | viewer+ |
+| `GET /admin/controls` (the same as `/admin/team`, kept for scripts) | admin |
 | `GET /admin/audit?limit&before` | viewer+ |
 | `POST /admin/developers/pause {developer, message}`, `POST /admin/developers/resume {developer}` | admin |
 | `POST /admin/devices/{id} {action: logout\|forget\|approve\|reject\|revoke\|setDeveloper}` | admin |
@@ -546,9 +555,7 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 |---|---|---|
 | **Live** | ClaudeWatch `liveSessions`, ported | Today only. Agent sessions get their working/idle state from `session.activity`. |
 | **Usage** | ClaudeWatch `periodUsage` and `renderUsage`, ported | Week, Month, All time, Ranking and Usage by model. Weeks run Tuesday to Monday. The cache-share note is kept. Wording is always "tokens recorded". |
-| **Projects** (new) | `usage_rows` within `[from, to)` | Developer → project (`basename(cwd)`) → chat. A chat is labelled with its start time, git branch and a short session ID. **No AI title**: Claude Code's `ai-title` is derived from the content (rule 1). Each row shows the 4 token types, replies, models, and first/last activity. Hiding is applied bottom-up: a chat with 0 replies and 0 tokens is hidden, then any project and any developer with no visible children. |
-| **PCs (health)** (new) | `devices` | Shows developer, OS, client (agent or extension), version, last seen, hook status, logged in, backlog and paused. A row is red if it is offline > 10 min during working hours, the hook was removed, it is logged out while paused is false, the backlog is > 500, or it has dropped events. It is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. This **replaces** ClaudeWatch's "Developers" page. |
-| **Controls** (admin) | | Per developer: Pause/Resume with an optional message. Per PC: Log out (with a confirm dialog) and Remove PC (with a confirm dialog). Pending-approval PCs get Approve/Block, approved PCs Block (with a confirm dialog), blocked PCs Unblock. |
+| **Team** (viewer+) | `/admin/team`, plus the dashboard data for usage | One card per developer: working now, tokens today, this week and all time, and the pause state. Under it, a table of their PCs: OS, TokenTally and Claude Code versions, online or last seen, hook status, logged in, backlog, all-time tokens and sessions, with problems and warnings written under the row. A PC is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. PCs with no developer name get their own card. Search and filters (working now, needs attention, paused) work without reloading. Admins also get Pause/Resume with an optional message per developer, and per PC Approve/Block (pending), Block (approved), Unblock (blocked), Log out and Remove, each risky one with a confirm dialog. *Changed 2026-12-18: this replaces the Developers, PCs and Controls pages, and the Projects page was removed.* |
 | **Audit log** (new) | `audit` | Time, actor (`admin` / `viewer` / device name), action, target and result. Paginated. |
 
 ---
@@ -585,7 +592,7 @@ empty**. Debug builds also accept a runtime `TT_SERVER_URL` override.
 |---|---|---|
 | Q1 | Subagent usage | **Counted** under the parent session. Figures are higher than ClaudeWatch's for the same period; the admin guide explains why. |
 | Q2 | Extension and agent on one PC | **The agent takes over** a session when the hostname matches (section 6). |
-| Q3 | Developer's own view | **One-time link**: the tray asks the server for a 60-second link, which opens a `developer` role session that sees only that developer's Usage and Projects. | *Changed 2026-12-18: the agent has no UI, so nothing on the PC asks for the link any more. The server endpoint remains.*
+| Q3 | Developer's own view | **One-time link**: the tray asks the server for a 60-second link, which opens a `developer` role session that sees only that developer's Usage. | *Changed 2026-12-18: the agent has no UI, so nothing on the PC asks for the link any more. The server endpoint remains.*
 | Q4 | Policy max age | **72 h** (`TT_POLICY_MAX_AGE_HOURS`) |
 | Q5 | `allowManagedHooksOnly` | **Behind its own build flag**, `TT_LOCKED_HOOKS_ONLY`, default off. Locked mode installs only the managed hook. |
 | Q6 | Linux updates | If Tauri can't update a `.deb`: an **"update available, download the `.deb`" notice**. No AppImage. |

@@ -36,6 +36,11 @@
   box-sizing: border-box;
 }
 
+/* A component's own display rule must not bring back a hidden element. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   font:
@@ -407,36 +412,6 @@ h2 {
 
 .session-head .who-name {
   font-size: 1.02rem;
-}
-
-.project {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--surface-2);
-  border-radius: 8px;
-}
-
-.project-label {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.project-name {
-  font-weight: 650;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
-}
-
-.branch {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.75rem;
-  color: var(--muted);
 }
 
 .session-figures {
@@ -979,38 +954,6 @@ tr.ranked.bronze td:first-child {
   margin: 0;
 }
 
-/* ---------- Tree tables (Projects) and filters ---------- */
-
-.tree-row.level-0 td:first-child { font-weight: 600; }
-.tree-row.level-1 td:first-child { padding-left: 28px; }
-.tree-row.level-2 td:first-child { padding-left: 52px; color: var(--muted); }
-.tree-toggle {
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  padding: 0;
-  text-align: left;
-}
-.tree-toggle::before { content: '▸ '; color: var(--muted); }
-.tree-toggle[aria-expanded='true']::before { content: '▾ '; }
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 12px;
-}
-.filter-bar input,
-.filter-bar select {
-  font: inherit;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-}
 .role-badge {
   font-size: 0.8rem;
   color: var(--muted);
@@ -1019,7 +962,7 @@ tr.ranked.bronze td:first-child {
   padding: 2px 8px;
 }
 
-/* ---- PCs, Controls and Audit pages ---- */
+/* ---- Team and Audit pages ---- */
 
 .notice.ok {
   border-left-color: var(--ok);
@@ -1033,15 +976,6 @@ tr.problem-row td {
   background: color-mix(in srgb, var(--err) 8%, transparent);
 }
 
-tr.problem-row td.notes {
-  color: var(--err);
-}
-
-td.notes {
-  font-size: 0.82rem;
-  min-width: 14rem;
-}
-
 .small {
   font-size: 0.8rem;
 }
@@ -1049,28 +983,6 @@ td.notes {
 .grow {
   flex: 1;
   min-width: 0;
-}
-
-.dev-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
-  gap: 14px;
-}
-
-.dev-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-
-.dev-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 
 .pause-form {
@@ -1095,18 +1007,270 @@ td.notes {
   outline-offset: 1px;
 }
 
-.pc-control {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+
+.stat.warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--warn) 10%, transparent), var(--surface) 70%);
 }
 
-.pc-control .actions {
+.team-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.team-tools .filters {
+  margin-bottom: 0;
+}
+
+.team-tools .search {
+  flex: 0 1 280px;
+  min-width: 180px;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.team-tools .search:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button.filter {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.team-list {
+  display: grid;
+  gap: 16px;
+}
+
+.team-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.team-card.paused {
+  border-left-color: var(--warn);
+}
+
+.team-card.has-problems {
+  border-left-color: var(--err);
+}
+
+.team-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.avatar.big {
+  width: 46px;
+  height: 46px;
+  font-size: 1rem;
+}
+
+.avatar.unknown {
+  background: var(--muted);
+}
+
+.team-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.pc-state {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin-top: 2px;
+}
+
+.figures {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
+
+.figure {
+  min-width: 92px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  text-align: right;
+}
+
+.figure-value {
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure-value.na {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.figure-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pause-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+.pause-banner strong {
+  color: var(--warn);
+}
+
+.table-wrap.flat {
+  box-shadow: none;
+  background: transparent;
+}
+
+.pc-table td {
+  vertical-align: top;
+}
+
+.pc-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+}
+
+.pc-icon {
+  flex: none;
+}
+
+.pc-status {
+  margin-top: 5px;
+}
+
+.pc-icon {
+  width: 14px;
+  height: 10px;
+  border: 1.5px solid var(--muted);
+  border-radius: 2px;
+  position: relative;
+  margin-bottom: 3px;
+}
+
+.pc-icon::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: -4px;
+  height: 1.5px;
+  background: var(--muted);
+}
+
+.pc-actions {
+  text-align: right;
+}
+
+.pc-actions > div {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+tr.notes-row td {
+  padding-top: 0;
+  white-space: normal;
+}
+
+tbody tr:has(+ tr.notes-row) td {
+  border-bottom: none;
+}
+
+.pc-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 21px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 0.82rem;
+}
+
+.pc-notes li::before {
+  content: '●';
+  margin-right: 6px;
+  font-size: 0.6rem;
+  vertical-align: 2px;
+}
+
+.pc-notes .problem {
+  color: var(--err);
+}
+
+.pc-notes .warning {
+  color: var(--warn);
+}
+
+.pc-notes .note {
+  color: var(--muted);
+}
+
+@media (max-width: 700px) {
+  .figures {
+    width: 100%;
+  }
+
+  .figure {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* The same columns in every developer's table, so the cards line up. */
+.pc-table {
+  table-layout: fixed;
+}
+
+.pc-table td:nth-child(-n + 2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pc-table .col-pc { width: 22%; }
+.pc-table .col-system { width: 19%; }
+.pc-table .col-hook { width: 11%; }
+.pc-table .col-login { width: 11%; }
+.pc-table .col-waiting { width: 8%; }
+.pc-table .col-tokens { width: 8%; }
+.pc-table .col-sessions { width: 8%; }
+.pc-table .col-actions { width: 230px; }
+.pc-table.with-actions { min-width: 980px; }

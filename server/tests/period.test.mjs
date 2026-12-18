@@ -164,6 +164,24 @@ describe('upgrading an existing database', () => {
     assert.equal(week.total, 1042);
     assert.equal(week.messages, 3);
   });
+
+  test('project folders and git branches recorded before are wiped', () => {
+    const db = openTestDatabase();
+    addDevice(db, ADA, 'ada-pc', 'Ada', WEEK[0]);
+    db.prepare(
+      `INSERT INTO sessions (session_id, device_id, state, workspace, git_branch, first_seen_at, updated_at)
+       VALUES ('s', ?, 'ended', 'secret-client', 'feature/x', ?, ?)`,
+    ).run(ADA, day(1), day(1));
+    db.exec('CREATE INDEX idx_sessions_workspace ON sessions (workspace); PRAGMA user_version = 4');
+
+    migrate(db);
+
+    const row = db.prepare('SELECT workspace, git_branch FROM sessions').get();
+    assert.deepEqual({ ...row }, { workspace: null, git_branch: null });
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+    const index = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_sessions_workspace'").get();
+    assert.equal(index, undefined);
+  });
 });
 
 describe('live sessions', () => {
@@ -180,8 +198,8 @@ describe('live sessions', () => {
 
     const live = liveSessions(db, now);
     assert.deepEqual(
-      live.map((s) => [s.developerName, s.workspace]),
-      [['Ada', 'shop']],
+      live.map((s) => [s.developerName, s.sessionId]),
+      [['Ada', 'ada']],
     );
   });
 });
@@ -411,7 +429,7 @@ describe('usage slots from the PC', () => {
     });
     assert.equal(liveSessions(db, now, day(6, 0)).length, 0);
     const row = db.prepare('SELECT state, workspace, started_at FROM sessions').get();
-    assert.deepEqual({ ...row }, { state: 'ended', workspace: 'shop', started_at: day(0, 9) });
+    assert.deepEqual({ ...row }, { state: 'ended', workspace: null, started_at: day(0, 9) });
     assert.equal(periodUsage(db, WEEK).team[0].tokens, 800);
   });
 

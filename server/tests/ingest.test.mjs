@@ -51,8 +51,8 @@ describe('event ingestion', () => {
     });
     assert.equal(result, APPLIED);
     const row = session(db);
-    assert.equal(row.workspace, 'project');
-    assert.equal(row.git_branch, 'main');
+    assert.equal(row.workspace, null, 'the project folder is not recorded');
+    assert.equal(row.git_branch, null, 'nor the git branch');
     assert.equal(row.state, 'active');
     assert.equal(row.finalized, 0);
   });
@@ -193,7 +193,6 @@ describe('event ingestion', () => {
     const row = session(db);
     assert.equal(row.output_tokens, 77);
     assert.equal(row.message_count, 1);
-    assert.equal(row.workspace, 'project');
   });
 
   test('preserves the difference between an unreported metric and a reported zero', () => {

@@ -22,8 +22,6 @@ import {
   handleDeviceAction,
   handleExport,
   handleCsv,
-  handleProjects,
-  handleProjectsCsv,
 } from './adminApi.mjs';
 import {
   handleLogin,
@@ -48,6 +46,7 @@ import {
   handleControls,
   handleDeveloperPolicy,
   handlePcs,
+  handleTeam,
 } from './controlsApi.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -91,12 +90,11 @@ export function createServer(ctx) {
   /** Routes that need a dashboard login: [method, path, minimum role, handler]. */
   const webRoutes = [
     ['GET', '/admin/dashboard', 'developer', (req, res, url, s) => handleDashboard(ctx, req, res, url, s)],
-    ['GET', '/admin/projects', 'developer', (req, res, url, s) => handleProjects(ctx, req, res, url, s)],
-    ['GET', '/admin/projects.csv', 'developer', (req, res, url, s) => handleProjectsCsv(ctx, req, res, url, s)],
     ['GET', '/admin/data', 'viewer', (req, res, url) => handleDashboardData(ctx, req, res, url)],
     ['GET', '/admin/export', 'viewer', (req, res) => handleExport(ctx, req, res)],
     ['GET', '/admin/export.csv', 'viewer', (req, res, url) => handleCsv(ctx, req, res, url)],
     ['GET', '/admin/pcs', 'viewer', (req, res) => handlePcs(ctx, req, res)],
+    ['GET', '/admin/team', 'viewer', (req, res) => handleTeam(ctx, req, res)],
     ['GET', '/admin/audit', 'viewer', (req, res, url) => handleAudit(ctx, req, res, url)],
     ['GET', '/admin/controls', 'admin', (req, res) => handleControls(ctx, req, res)],
     ['POST', '/admin/developers/policy', 'admin', (req, res, url, s) => handleDeveloperPolicy(ctx, req, res, s)],

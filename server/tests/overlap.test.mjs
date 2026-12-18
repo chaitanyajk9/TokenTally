@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { openTestDatabase } from '../src/db.mjs';
 import { applyBatch, applyEvent } from '../src/ingest.mjs';
 import { periodUsage, usageByDeveloper } from '../src/queries.mjs';
-import { projectsReport } from '../src/projects.mjs';
 
 /**
  * One PC, two reporters during rollout: the predecessor VS Code extension
@@ -76,7 +75,6 @@ function figures(db) {
   return {
     week: periodUsage(db, WEEK).total,
     replies: periodUsage(db, WEEK).messages,
-    projects: projectsReport(db, {}).total.tokens,
     allTime: usageByDeveloper(db)[0]?.grandTotal ?? null,
     owner: db.prepare("SELECT device_id FROM sessions WHERE session_id = 'chat'").get()?.device_id,
   };
@@ -96,7 +94,6 @@ describe('extension and agent on the same PC', () => {
     assert.deepEqual(figures(db), {
       week: AGENT_TOTAL,
       replies: 5,
-      projects: AGENT_TOTAL,
       allTime: AGENT_TOTAL,
       owner: AGENT,
     });
@@ -139,7 +136,6 @@ describe('extension and agent on the same PC', () => {
     assert.equal(figures(db).week, 150);
     applyEvent(db, AGENT, agentSlots(), NOW);
     assert.equal(figures(db).week, AGENT_TOTAL, 'ledger rows no longer count once slots exist');
-    assert.equal(figures(db).projects, AGENT_TOTAL);
   });
 
   test('interleaved retries of both reporters still count once', () => {

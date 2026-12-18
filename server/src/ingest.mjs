@@ -180,8 +180,6 @@ function applySessionStart(db, deviceId, payload, now) {
   db.prepare(
     `UPDATE sessions
         SET started_at = COALESCE(MIN(started_at, ?), ?, started_at),
-            workspace = COALESCE(?, workspace),
-            git_branch = COALESCE(?, git_branch),
             claude_code_version = COALESCE(?, claude_code_version),
             recovered = ?,
             state = 'active',
@@ -193,8 +191,6 @@ function applySessionStart(db, deviceId, payload, now) {
   ).run(
     str(payload.startedAt, 40),
     str(payload.startedAt, 40),
-    str(payload.workspace, 200),
-    str(payload.gitBranch, 200),
     str(payload.claudeCodeVersion, 40),
     payload.recovered ? 1 : 0,
     now,
@@ -395,43 +391,24 @@ function applyUsageSlots(db, deviceId, payload, now) {
     db.prepare('UPDATE sessions SET device_id = ? WHERE session_id = ?').run(deviceId, sessionId);
     session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId);
   }
-  // The agent names the project folder `project`; the extension `workspace`.
-  const project = str(payload.project, 200) ?? str(payload.workspace, 200);
-
+  // A project folder or git branch sent by an older agent or the extension
+  // is ignored: the server does not record which project anyone works on.
   const firstAt = pastInstant(payload.firstAt, now);
   const lastAt = pastInstant(payload.lastAt, now);
   if (!session) {
     // History from a chat this server never heard about: it is over, not live.
     db.prepare(
-      `INSERT INTO sessions (session_id, device_id, state, started_at, ended_at, workspace,
-                             git_branch, first_seen_at, updated_at, finalized)
-       VALUES (?, ?, 'ended', ?, ?, ?, ?, ?, ?, 0)`,
-    ).run(
-      sessionId,
-      deviceId,
-      firstAt,
-      lastAt,
-      project,
-      str(payload.gitBranch, 200),
-      now,
-      now,
-    );
+      `INSERT INTO sessions (session_id, device_id, state, started_at, ended_at,
+                             first_seen_at, updated_at, finalized)
+       VALUES (?, ?, 'ended', ?, ?, ?, ?, 0)`,
+    ).run(sessionId, deviceId, firstAt, lastAt, now, now);
   } else {
     db.prepare(
       `UPDATE sessions
           SET started_at = CASE WHEN ? IS NOT NULL AND (started_at IS NULL OR ? < started_at)
-                                THEN ? ELSE started_at END,
-              workspace = COALESCE(workspace, ?),
-              git_branch = COALESCE(git_branch, ?)
+                                THEN ? ELSE started_at END
         WHERE session_id = ?`,
-    ).run(
-      firstAt,
-      firstAt,
-      firstAt,
-      project,
-      str(payload.gitBranch, 200),
-      sessionId,
-    );
+    ).run(firstAt, firstAt, firstAt, sessionId);
   }
 
   const upsert = db.prepare(SLOT_UPSERT);

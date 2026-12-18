@@ -5,14 +5,12 @@
  * free and the page can be read and modified in place on the host machine.
  *
  * Pages, chosen by the URL hash:
- *   #live        who is running Claude Code right now, on which project
+ *   #live        who is running Claude Code right now, on which PC
  *   #week, #month, #all, #ranking
  *                usage per developer by day, week or month, and the all-time
  *                ranking (filters of one usage page)
- *   #projects    developer → project folder → chat, for a chosen range
- *   #developers  every developer and PC
- *   #pcs         PC health: agent, pause hook, login, backlog, problems
- *   #controls    pause or resume a developer, log a PC out, remove a PC (admin)
+ *   #team        every developer and their PCs: usage, health, problems;
+ *                admins also pause or resume, approve, block, log out, remove
  *   #audit       every admin action and its result
  *
  * Access comes from a login session (cookie). Every POST carries the
@@ -284,11 +282,6 @@ function sessionCard(s) {
         idle ? 'Idle' : 'Working',
       ]),
     ]),
-    el('div', { class: 'project' }, [
-      el('span', { class: 'project-label', text: 'Project' }),
-      el('span', { class: 'project-name', text: s.workspace || 'Unknown project' }),
-      s.gitBranch ? el('span', { class: 'branch', text: s.gitBranch }) : null,
-    ]),
     el('div', { class: 'session-figures' }, [
       el('div', {}, [
         el('div', { class: 'fig-value', text: compact(todayTokens) }),
@@ -429,7 +422,7 @@ function renderLive(data) {
     stats,
     section(
       'Active sessions',
-      "Who has Claude Code open, on which project, and what each session has used today. A chat reopened from an earlier day counts only today's usage.",
+      "Who has Claude Code open, on which PC, and what each session has used today. A chat reopened from an earlier day counts only today's usage.",
       cards,
     ),
     t >= 0
@@ -1090,404 +1083,34 @@ function renderUsage(data) {
   ];
 }
 
-// ---------------------------------------------------------------- Developers page
+// ---------------------------------------------------------------- Team page
 
-function renderDevelopers(data) {
-  const liveByDevice = new Map();
-  const workingDevices = new Set();
-  for (const s of data.live) {
-    liveByDevice.set(s.deviceId, (liveByDevice.get(s.deviceId) ?? 0) + 1);
-    if (s.activity === 'working') workingDevices.add(s.deviceId);
-  }
-  const weekByDeveloper = new Map(data.period.developers.map((p) => [p.developer, p.total]));
-
-  const devices = [...data.devices].sort((a, b) => {
-    const order = (d) => (d.status === 'approved' ? 0 : d.status === 'pending' ? 1 : 2);
-    return (
-      order(a) - order(b) ||
-      (liveByDevice.get(b.deviceId) ?? 0) - (liveByDevice.get(a.deviceId) ?? 0) ||
-      (b.tokens ?? -1) - (a.tokens ?? -1) ||
-      String(a.developerName).localeCompare(String(b.developerName))
-    );
-  });
-
-  const statusPill = (d) => {
-    if (d.status === 'approved') return null;
-    const tone = d.status === 'pending' ? 'warn' : 'err';
-    const text =
-      { pending: 'Pending', revoked: 'Blocked', rejected: 'Blocked' }[d.status] ?? d.status;
-    return el('span', { class: `pill ${tone}`, text });
-  };
-
-  const rows = devices.map((d) => {
-    const online = d.lastHeartbeatAt && Date.now() - Date.parse(d.lastHeartbeatAt) < ONLINE_MS;
-    const sessions = liveByDevice.get(d.deviceId) ?? 0;
-    const developer = d.developerName || '(unassigned)';
-    const blocked = d.status === 'revoked' || d.status === 'rejected';
-
-    return el('tr', { class: blocked ? 'muted-row' : null }, [
-      el('td', {}, [
-        el('div', { class: 'who-cell' }, [
-          avatar(developer),
-          el('div', {}, [
-            el('div', { class: 'who-name' }, [developer, ' ', statusPill(d)]),
-            el('div', { class: 'who-pc', text: d.deviceName }),
-          ]),
-        ]),
-      ]),
-      el('td', {}, [
-        el('span', {
-          class: `dot ${blocked ? 'off' : workingDevices.has(d.deviceId) ? 'live' : sessions > 0 ? 'idle' : online ? 'on' : 'off'}`,
-        }),
-        blocked
-          ? 'Not reporting'
-          : sessions > 0
-            ? `${workingDevices.has(d.deviceId) ? 'Working' : 'Idle'} (${sessions} open)`
-            : online
-              ? 'Online'
-              : `Offline · ${ago(d.lastHeartbeatAt)}`,
-      ]),
-      el('td', { class: 'num', text: compact(weekByDeveloper.get(developer) ?? null) }),
-      el('td', { class: 'num', text: compact(d.tokens) }),
-      el('td', { class: 'num', text: num(d.sessionCount) }),
-      el('td', {
-        class: 'muted',
-        text:
-          { win32: 'Windows', linux: 'Linux', darwin: 'macOS' }[d.platform] ?? (d.platform || DASH),
-      }),
-      el('td', { class: 'mono muted', text: d.claudeCodeVersion || DASH }),
-    ]);
-  });
-
-  const table =
-    rows.length === 0
-      ? empty('No PCs yet', 'A PC appears here once TokenTally is installed and set up on it.')
-      : el('div', { class: 'table-wrap' }, [
-          el('table', {}, [
-            el('thead', {}, [
-              el('tr', {}, [
-                el('th', { text: 'Developer · PC' }),
-                el('th', { text: 'Status' }),
-                el('th', { class: 'num', text: 'This week' }),
-                el('th', { class: 'num', text: 'All time' }),
-                el('th', { class: 'num', text: 'Sessions' }),
-                el('th', { text: 'OS' }),
-                el('th', { text: 'Claude Code' }),
-              ]),
-            ]),
-            el('tbody', {}, rows),
-          ]),
-        ]);
-
-  const online = data.devices.filter(
-    (d) => d.lastHeartbeatAt && Date.now() - Date.parse(d.lastHeartbeatAt) < ONLINE_MS,
-  ).length;
-  const people = new Set(data.devices.map((d) => d.developerName?.trim()).filter(Boolean));
-
-  return [
-    el('div', { class: 'stats' }, [
-      stat('Developers', String(people.size), 'with TokenTally installed', 'accent'),
-      stat('PCs', String(data.devices.length), `${online} online now`),
-      stat('Working now', String(workingDevices.size), 'PCs active in the last 10 minutes'),
-    ]),
-    section(
-      'Developers and PCs',
-      'Everyone with TokenTally installed. A new PC appears here by itself once TokenTally is set up on it.',
-      table,
-    ),
-  ];
-}
-
-
-// ---------------------------------------------------------------- Projects page
-
-/**
- * Developer → project folder → chat, for today, this week (Tuesday to
- * Monday), this month, all time or a custom range, all in local time. Chats
- * with no replies and no tokens in the range are left out by the server, and
- * so are projects and developers with nothing left.
+/*
+ * One page for people and PCs: each developer with their pause state and
+ * usage, and under them every PC they use with its health. Admins also get
+ * the controls: pause or resume a developer, and approve, block, log out or
+ * remove a PC. Viewers see the same page without the controls.
  */
-const PROJECT_RANGES = {
-  today: 'Today',
-  week: 'This week',
-  month: 'This month',
-  all: 'All time',
-  custom: 'Custom',
-};
 
-const projects = {
-  range: 'week',
-  from: '',
-  to: '',
-  developer: '',
-  data: null,
-  error: null,
-  open: new Set(),
-};
-
-function localDateInput(date) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
-}
-
-/** [from, to) as Dates for the chosen range, or [null, null] for all time. */
-function projectBounds() {
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  switch (projects.range) {
-    case 'today': {
-      const end = new Date(midnight);
-      end.setDate(end.getDate() + 1);
-      return [midnight, end];
-    }
-    case 'week': {
-      const b = weekBounds(0);
-      return [b[0], b[7]];
-    }
-    case 'month': {
-      const start = new Date(midnight.getFullYear(), midnight.getMonth(), 1);
-      return [start, new Date(midnight.getFullYear(), midnight.getMonth() + 1, 1)];
-    }
-    case 'custom': {
-      const from = projects.from ? new Date(`${projects.from}T00:00:00`) : null;
-      let to = null;
-      if (projects.to) {
-        to = new Date(`${projects.to}T00:00:00`);
-        to.setDate(to.getDate() + 1); // the end date is included
-      }
-      return [from, to];
-    }
-    default:
-      return [null, null];
-  }
-}
-
-function projectQuery() {
-  const [from, to] = projectBounds();
-  const params = new URLSearchParams();
-  if (from) params.set('from', from.toISOString());
-  if (to) params.set('to', to.toISOString());
-  if (projects.developer) params.set('developer', projects.developer);
-  return params.toString();
-}
-
-let projectSeq = 0;
-async function loadProjects() {
-  const seq = ++projectSeq;
-  try {
-    const data = await getJson(`/admin/projects?${projectQuery()}`);
-    if (seq !== projectSeq) return;
-    projects.data = data;
-    projects.error = null;
-  } catch (err) {
-    if (seq !== projectSeq) return;
-    projects.error = String(err.message ?? err);
-  }
-  if (state.page === 'projects') render();
-}
-
-function tokenCells(node) {
-  const t = node.totals;
-  return [
-    el('td', { class: 'num strong', text: node.tokens ? compact(node.tokens) : DASH }),
-    el('td', { class: 'num', text: t.inputTokens === null ? DASH : compact(t.inputTokens) }),
-    el('td', { class: 'num', text: t.outputTokens === null ? DASH : compact(t.outputTokens) }),
-    el('td', {
-      class: 'num',
-      text: t.cacheCreationInputTokens === null ? DASH : compact(t.cacheCreationInputTokens),
-    }),
-    el('td', {
-      class: 'num',
-      text: t.cacheReadInputTokens === null ? DASH : compact(t.cacheReadInputTokens),
-    }),
-    el('td', { class: 'num', text: num(node.replies) }),
-    el('td', {
-      text:
-        Object.keys(node.models)
-          .sort((a, b) => node.models[b] - node.models[a])
-          .map(modelName)
-          .join(', ') || DASH,
-    }),
-    el('td', { text: node.firstAt ? startedLabel(node.firstAt) : DASH }),
-    el('td', { text: node.lastAt ? ago(node.lastAt) : DASH }),
-  ];
-}
-
-function treeRow(level, key, label, node, hasChildren) {
-  const expanded = projects.open.has(key);
-  const name = hasChildren
-    ? el('button', {
-        class: 'tree-toggle',
-        type: 'button',
-        'aria-expanded': String(expanded),
-        text: label,
-        onclick: () => {
-          if (projects.open.has(key)) projects.open.delete(key);
-          else projects.open.add(key);
-          render();
-        },
-      })
-    : label;
-  return el('tr', { class: `tree-row level-${level}` }, [el('td', {}, [name]), ...tokenCells(node)]);
-}
-
-function chatLabel(chat) {
-  const parts = [chat.startedAt ? startedLabel(chat.startedAt) : 'Chat'];
-  if (chat.gitBranch) parts.push(chat.gitBranch);
-  parts.push(chat.sessionId.slice(0, 8));
-  if (chat.device) parts.push(chat.device);
-  return parts.join(' · ');
-}
-
-function projectFilters(developers) {
-  const set = (patch) => {
-    Object.assign(projects, patch);
-    loadProjects();
-    render();
-  };
-  const ranges = el(
-    'nav',
-    { class: 'filters', 'aria-label': 'Range' },
-    Object.entries(PROJECT_RANGES).map(([key, label]) =>
-      el('a', {
-        href: '#projects',
-        class: 'filter',
-        text: label,
-        'aria-current': projects.range === key ? 'page' : null,
-        onclick: (event) => {
-          event.preventDefault();
-          if (key === 'custom' && !projects.from) {
-            const b = weekBounds(0);
-            projects.from = localDateInput(b[0]);
-            projects.to = localDateInput(new Date());
-          }
-          set({ range: key });
-        },
-      }),
-    ),
-  );
-  const custom =
-    projects.range === 'custom'
-      ? [
-          el('label', { text: 'From ' }, [
-            el('input', {
-              type: 'date',
-              value: projects.from,
-              onchange: (e) => set({ from: e.target.value }),
-            }),
-          ]),
-          el('label', { text: 'To ' }, [
-            el('input', {
-              type: 'date',
-              value: projects.to,
-              onchange: (e) => set({ to: e.target.value }),
-            }),
-          ]),
-        ]
-      : [];
-  const developerPicker =
-    auth.role === 'developer'
-      ? null
-      : el(
-          'select',
-          { 'aria-label': 'Developer', onchange: (e) => set({ developer: e.target.value }) },
-          [
-            el('option', { value: '', text: 'All developers' }),
-            ...developers.map((name) =>
-              el('option', { value: name, text: name, selected: name === projects.developer }),
-            ),
-          ],
-        );
-  const csv = el('a', {
-    class: 'btn secondary',
-    href: api(`/admin/projects.csv?${projectQuery()}`),
-    text: 'Download CSV',
-  });
-  return el('div', { class: 'filter-bar' }, [ranges, ...custom, developerPicker, csv]);
-}
-
-function renderProjects(data) {
-  const names = [
-    ...new Set(data.devices.map((d) => d.developerName?.trim()).filter((n) => n && n.length > 0)),
-  ].sort((a, b) => a.localeCompare(b));
-  const filters = projectFilters(names);
-
-  if (projects.error) {
-    return [
-      filters,
-      el('div', { class: 'notice warn' }, [el('strong', { text: 'Could not load projects' }), projects.error]),
-    ];
-  }
-  if (!projects.data) return [filters, el('p', { class: 'loading', text: 'Loading…' })];
-
-  const report = projects.data;
-  if (report.developers.length === 0) {
-    return [
-      filters,
-      section('Projects', null, empty('No usage in this range', 'Chats with no replies and no tokens are not listed.')),
-    ];
-  }
-
-  // A single developer starts expanded, so there is something to see.
-  if (report.developers.length === 1) projects.open.add(`d:${report.developers[0].developer}`);
-
-  const rows = [];
-  for (const dev of report.developers) {
-    const devKey = `d:${dev.developer}`;
-    rows.push(treeRow(0, devKey, dev.developer, dev, true));
-    if (!projects.open.has(devKey)) continue;
-    for (const project of dev.projects) {
-      const projectKey = `${devKey}/p:${project.project}`;
-      rows.push(treeRow(1, projectKey, project.project, project, true));
-      if (!projects.open.has(projectKey)) continue;
-      for (const chat of project.chats) rows.push(treeRow(2, `c:${chat.sessionId}`, chatLabel(chat), chat, false));
-    }
-  }
-  const head = el('tr', {}, [
-    el('th', { text: 'Developer / project / chat' }),
-    el('th', { class: 'num', text: 'Tokens recorded' }),
-    el('th', { class: 'num', text: 'Input' }),
-    el('th', { class: 'num', text: 'Output' }),
-    el('th', { class: 'num', text: 'Cache write' }),
-    el('th', { class: 'num', text: 'Cache read' }),
-    el('th', { class: 'num', text: 'Replies' }),
-    el('th', { text: 'Models' }),
-    el('th', { text: 'First activity' }),
-    el('th', { text: 'Last activity' }),
-  ]);
-  const foot = el('tr', {}, [el('td', { class: 'strong', text: 'Total' }), ...tokenCells(report.total)]);
-  const note = cacheNote(report.total.totals);
-  return [
-    filters,
-    section(
-      'Projects',
-      'Tokens recorded in Claude Code, by project folder and chat. Click a row to open it.',
-      el('div', { class: 'table-wrap' }, [
-        el('table', {}, [el('thead', {}, [head]), el('tbody', {}, rows), el('tfoot', {}, [foot])]),
-      ]),
-    ),
-    note ? el('p', { class: 'hint', text: note.text }) : null,
-  ];
-}
-
-// ---------------------------------------------------------------- shell
-
-// ---------------------------------------------------------------- PCs, Controls and Audit pages
-
-/**
- * Data for the three admin pages, each loaded when its page is shown. A
- * failed load keeps the last good data and says so.
- */
+/** Data for the pages with their own source, each loaded when it is shown. */
 const admin = {
-  pcs: { data: null, error: null },
-  controls: { data: null, error: null, busy: false, message: null },
+  team: { data: null, error: null, busy: false, message: null },
   audit: { data: null, error: null },
 };
 
 const ADMIN_SOURCES = {
-  pcs: '/admin/pcs',
-  controls: '/admin/controls',
+  team: '/admin/team',
   audit: '/admin/audit?limit=300',
+};
+
+/** The Team page's search text and filter; kept across refreshes. */
+const teamUi = { query: '', show: 'all' };
+
+const TEAM_FILTERS = {
+  all: 'Everyone',
+  working: 'Working now',
+  attention: 'Needs attention',
+  paused: 'Paused',
 };
 
 let adminSeq = 0;
@@ -1504,7 +1127,17 @@ async function loadAdminPage(page) {
     if (seq !== adminSeq) return;
     admin[page].error = String(err.message ?? err);
   }
-  if (state.page === page) render();
+  if (state.page === page && !typing()) render();
+}
+
+/**
+ * True while someone is typing in the page (a pause message, the search box).
+ * Redrawing then would throw away what they typed, so refreshes wait.
+ */
+function typing() {
+  const active = document.activeElement;
+  if (active?.tagName === 'INPUT' && document.getElementById('app').contains(active)) return true;
+  return [...document.querySelectorAll('.pause-form input')].some((i) => i.value.trim() !== '');
 }
 
 function osName(platform) {
@@ -1538,79 +1171,12 @@ function yesNo(value) {
   return value === null || value === undefined ? DASH : value ? 'Yes' : 'No';
 }
 
-function renderPcs() {
-  const wait = loadingOr('pcs', 'PCs');
-  if (wait) return [wait];
-  const pcs = admin.pcs.data.pcs;
-  const withProblems = pcs.filter((p) => p.problems.length > 0);
-
-  const rows = pcs.map((pc) => {
-    const blocked = pc.status === 'rejected' || pc.status === 'revoked';
-    const notes = [...pc.problems, ...pc.warnings];
-    return el('tr', { class: blocked ? 'muted-row' : pc.problems.length ? 'problem-row' : null }, [
-      el('td', {}, [
-        el('div', { class: 'who-cell' }, [
-          avatar(pc.developer || '?'),
-          el('div', {}, [
-            el('div', { class: 'who-name', text: pc.developer || '(unassigned)' }),
-            el('div', { class: 'who-pc', text: pc.pcName }),
-          ]),
-        ]),
-      ]),
-      el('td', { class: 'muted', text: osName(pc.platform) }),
-      el('td', { class: 'mono muted', text: pc.version ?? DASH }),
-      el('td', {}, [
-        el('span', { class: `dot ${pc.online ? 'on' : 'off'}` }),
-        pc.online ? 'Online' : pc.lastSeenAt ? ago(pc.lastSeenAt) : 'Never',
-      ]),
-      el('td', {}, [hookPill(pc)]),
-      el('td', { text: yesNo(pc.loggedIn) }),
-      el('td', { class: 'num', text: num(pc.queuedEvents) }),
-      el('td', {}, [
-        pc.paused ? el('span', { class: 'pill warn', text: 'Paused' }) : el('span', { class: 'muted', text: 'No' }),
-      ]),
-      el('td', { class: 'notes' }, notes.length ? notes.map((n) => el('div', { text: n })) : [el('span', { class: 'muted', text: DASH })]),
-    ]);
-  });
-
-  const table =
-    rows.length === 0
-      ? empty('No PCs yet', 'A PC appears here once TokenTally is installed and set up on it.')
-      : el('div', { class: 'table-wrap' }, [
-          el('table', {}, [
-            el('thead', {}, [
-              el('tr', {}, [
-                el('th', { text: 'Developer · PC' }),
-                el('th', { text: 'OS' }),
-                el('th', { text: 'Version' }),
-                el('th', { text: 'Last seen' }),
-                el('th', { text: 'Pause hook' }),
-                el('th', { text: 'Logged in' }),
-                el('th', { class: 'num', text: 'Waiting' }),
-                el('th', { text: 'Paused' }),
-                el('th', { text: 'Problems' }),
-              ]),
-            ]),
-            el('tbody', {}, rows),
-          ]),
-        ]);
-
-  return [
-    el('div', { class: 'stats' }, [
-      stat('PCs', String(pcs.length), `${pcs.filter((p) => p.online).length} online now`, 'accent'),
-      stat('With problems', String(withProblems.length), 'shown in red below', withProblems.length ? 'warn' : null),
-      stat('Paused', String(pcs.filter((p) => p.paused).length), 'PCs of paused developers'),
-    ]),
-    section(
-      'PC health',
-      'Logged in means Claude Code has a saved login on that PC (TokenTally never reads it). Waiting is usage not yet delivered. A PC silent for two working days or more is flagged.',
-      table,
-    ),
-  ];
-}
+const isAdmin = () => auth.role === 'admin';
+const keyOf = (name) => String(name ?? '').trim().toLowerCase();
+const isBlocked = (pc) => pc.status === 'rejected' || pc.status === 'revoked';
 
 async function controlAction(run, success) {
-  const c = admin.controls;
+  const c = admin.team;
   if (c.busy) return;
   c.busy = true;
   c.message = null;
@@ -1623,8 +1189,8 @@ async function controlAction(run, success) {
     c.message = { tone: 'warn', text: String(err.message ?? err) };
   }
   c.busy = false;
-  await loadAdminPage('controls');
   render();
+  await loadAdminPage('team');
 }
 
 function setPaused(developer, paused, message) {
@@ -1640,73 +1206,9 @@ function deviceAction(pc, action, success) {
   return controlAction(() => postJson(`/admin/devices/${pc.deviceId}`, { action }), success);
 }
 
-function pcControls(pc) {
-  const c = admin.controls;
-  let logout;
-  if (pc.pendingLogout) {
-    logout = el('span', {
-      class: 'pill warn',
-      text: pc.pendingLogout.deliveredAt ? 'Log out in progress' : 'Log out waiting for the PC',
-    });
-  } else {
-    logout = el('button', {
-      class: 'btn small secondary',
-      type: 'button',
-      disabled: !pc.canLogOut || c.busy,
-      title: pc.canLogOut ? null : 'Only PCs running the TokenTally agent can be logged out.',
-      text: 'Log out',
-      onclick: () => {
-        if (
-          window.confirm(
-            `Log Claude Code out on ${pc.pcName}?\n\n${pc.developer || 'The developer'} will have to log in to Claude Code again. TokenTally keeps running.`,
-          )
-        ) {
-          deviceAction(pc, 'logout', `Log out sent to ${pc.pcName}. The result appears in the audit log.`);
-        }
-      },
-    });
-  }
-  const remove = el('button', {
-    class: 'btn small ghost-danger',
-    type: 'button',
-    disabled: c.busy,
-    text: 'Remove PC',
-    onclick: () => {
-      if (
-        window.confirm(
-          `Remove ${pc.pcName} and all usage recorded from it?\n\nThis cannot be undone. If TokenTally is still installed there, the PC registers again as new.`,
-        )
-      ) {
-        deviceAction(pc, 'forget', `${pc.pcName} was removed.`);
-      }
-    },
-  });
-  const last = pc.lastLogout
-    ? el('div', {
-        class: 'muted small',
-        text: `Last log out ${ago(pc.lastLogout.at)}: ${pc.lastLogout.ok ? 'done' : 'failed'}`,
-      })
-    : null;
-  const blocked = pc.status === 'revoked' || pc.status === 'rejected';
-  return el('div', { class: 'pc-control' }, [
-    el('div', {}, [
-      el('div', { class: 'who-pc' }, [
-        pc.pcName,
-        pc.status === 'pending' ? ' ' : null,
-        pc.status === 'pending' ? el('span', { class: 'pill warn', text: 'Waiting for approval' }) : null,
-        blocked ? ' ' : null,
-        blocked ? el('span', { class: 'pill', text: 'Blocked' }) : null,
-      ]),
-      el('div', { class: 'muted small', text: `${osName(pc.platform)} · logged in: ${yesNo(pc.loggedIn)}` }),
-      last,
-    ]),
-    el('div', { class: 'actions' }, [...accessButtons(pc, blocked), logout, remove]),
-  ]);
-}
-
 /** Approve or block a PC: a new PC waiting for approval, or one already in use. */
-function accessButtons(pc, blocked) {
-  const busy = admin.controls.busy;
+function accessButtons(pc) {
+  const busy = admin.team.busy;
   const button = (text, cls, action, question, success) =>
     el('button', {
       class: `btn small ${cls}`,
@@ -1728,86 +1230,380 @@ function accessButtons(pc, blocked) {
   if (pc.status === 'pending') {
     return [button('Approve', '', 'approve', null, `${pc.pcName} is approved.`), block('reject')];
   }
-  if (blocked) return [button('Unblock', 'secondary', 'approve', null, `${pc.pcName} is unblocked.`)];
+  if (isBlocked(pc)) return [button('Unblock', 'secondary', 'approve', null, `${pc.pcName} is unblocked.`)];
   return [block('revoke')];
 }
 
-function developerCard(dev) {
-  const c = admin.controls;
+function logoutButton(pc) {
+  if (pc.pendingLogout) {
+    return el('span', {
+      class: 'pill warn',
+      text: pc.pendingLogout.deliveredAt ? 'Logging out…' : 'Log out waiting',
+    });
+  }
+  return el('button', {
+    class: 'btn small secondary',
+    type: 'button',
+    disabled: !pc.canLogOut || admin.team.busy,
+    title: pc.canLogOut ? 'Remove Claude Code’s saved login on this PC' : 'Only approved PCs running the TokenTally agent can be logged out.',
+    text: 'Log out',
+    onclick: () => {
+      if (
+        window.confirm(
+          `Log Claude Code out on ${pc.pcName}?\n\n${pc.developer || 'The developer'} will have to log in to Claude Code again. TokenTally keeps running.`,
+        )
+      ) {
+        deviceAction(pc, 'logout', `Log out sent to ${pc.pcName}. The result appears in the audit log.`);
+      }
+    },
+  });
+}
+
+function removeButton(pc) {
+  return el('button', {
+    class: 'btn small ghost-danger',
+    type: 'button',
+    disabled: admin.team.busy,
+    text: 'Remove',
+    title: 'Remove this PC and the usage recorded from it',
+    onclick: () => {
+      if (
+        window.confirm(
+          `Remove ${pc.pcName} and all usage recorded from it?\n\nThis cannot be undone. If TokenTally is still installed there, the PC registers again as new.`,
+        )
+      ) {
+        deviceAction(pc, 'forget', `${pc.pcName} was removed.`);
+      }
+    },
+  });
+}
+
+/**
+ * What the dashboard data says about each PC (tokens, open chats) and each
+ * developer (today and this week), keyed for the Team page.
+ */
+function teamUsage(data) {
+  const byDevice = new Map();
+  const byDeveloper = new Map();
+  if (!data) return { byDevice, byDeveloper };
+  for (const d of data.devices) {
+    byDevice.set(d.deviceId, { tokens: d.tokens, sessions: d.sessionCount, chats: 0, working: false });
+  }
+  for (const s of data.live) {
+    const pc = byDevice.get(s.deviceId);
+    if (!pc) continue;
+    pc.chats += 1;
+    if (s.activity === 'working') pc.working = true;
+  }
+  const t = todayIndex(weekBounds(0));
+  for (const p of data.period.developers) {
+    byDeveloper.set(keyOf(p.developer), { week: p.total, today: t >= 0 ? (p.days[t]?.tokens ?? null) : null });
+  }
+  return { byDevice, byDeveloper };
+}
+
+/** Where a PC is: working, idle in a chat, online, offline or blocked. */
+function pcState(pc, use) {
+  if (isBlocked(pc)) return { dot: 'off', text: 'Blocked' };
+  if (use?.working) return { dot: 'live', text: `Working · ${use.chats} chat${use.chats === 1 ? '' : 's'} open` };
+  if (use?.chats) return { dot: 'idle', text: `Idle · ${use.chats} chat${use.chats === 1 ? '' : 's'} open` };
+  if (pc.online) return { dot: 'on', text: 'Online' };
+  return { dot: 'off', text: pc.lastSeenAt ? `Offline · seen ${ago(pc.lastSeenAt)}` : 'Never reported' };
+}
+
+function pcRows(pc, use) {
+  const where = pcState(pc, use);
+  const blocked = isBlocked(pc);
+  const system = [osName(pc.platform), pc.osRelease].filter(Boolean).join(' ');
+  const client = pc.clientKind === 'agent' ? `TokenTally ${pc.version ?? DASH}` : `Old extension ${pc.version ?? ''}`.trim();
+  const notes = [
+    ...pc.problems.map((text) => el('li', { class: 'problem', text })),
+    // "Waiting for approval" is already a label beside the PC's name.
+    ...pc.warnings
+      .filter((text) => !(pc.status === 'pending' && text === 'Waiting for approval'))
+      .map((text) => el('li', { class: 'warning', text })),
+  ];
+  const lastLogout = pc.lastLogout && !pc.pendingLogout
+    ? el('li', {
+        class: pc.lastLogout.ok ? 'note' : 'problem',
+        text: `Last log out ${ago(pc.lastLogout.at)}: ${pc.lastLogout.ok ? 'done' : 'failed'}`,
+      })
+    : null;
+  const status =
+    pc.status === 'pending'
+      ? el('span', { class: 'pill warn', text: 'Waiting for approval' })
+      : blocked
+        ? el('span', { class: 'pill err', text: 'Blocked' })
+        : null;
+
+  const row = el('tr', { class: blocked ? 'muted-row' : pc.problems.length ? 'problem-row' : null }, [
+    el('td', {}, [
+      el('div', { class: 'pc-name' }, [el('span', { class: 'pc-icon', 'aria-hidden': 'true' }), el('span', { text: pc.pcName })]),
+      el('div', { class: 'pc-state' }, [el('span', { class: `dot ${where.dot}` }), where.text]),
+      status ? el('div', { class: 'pc-status' }, [status]) : null,
+    ]),
+    el('td', {}, [
+      el('div', { text: system || DASH }),
+      el('div', { class: 'muted small', text: client }),
+      el('div', { class: 'muted small', text: pc.claudeCodeVersion ? `Claude Code ${pc.claudeCodeVersion}` : 'Claude Code version not reported' }),
+    ]),
+    el('td', {}, [hookPill(pc)]),
+    el('td', { text: yesNo(pc.loggedIn) }),
+    el('td', { class: 'num', text: pc.queuedEvents ? num(pc.queuedEvents) : DASH }),
+    el('td', { class: 'num strong', text: compact(use?.tokens ?? null) }),
+    el('td', { class: 'num', text: num(use?.sessions ?? 0) }),
+    isAdmin()
+      ? el('td', { class: 'pc-actions' }, [
+          el('div', {}, [...accessButtons(pc), pc.status === 'approved' ? logoutButton(pc) : null, removeButton(pc)]),
+        ])
+      : null,
+  ]);
+  if (notes.length === 0 && !lastLogout) return [row];
+  return [
+    row,
+    el('tr', { class: `notes-row${pc.problems.length ? ' problem-row' : ''}` }, [
+      el('td', { colspan: isAdmin() ? '8' : '7' }, [el('ul', { class: 'pc-notes' }, [...notes, lastLogout])]),
+    ]),
+  ];
+}
+
+function pcTable(pcs, usage) {
+  if (pcs.length === 0) return el('p', { class: 'muted small', text: 'No PCs. This developer is kept only for their pause setting.' });
+  return el('div', { class: 'table-wrap flat' }, [
+    el('table', { class: `pc-table${isAdmin() ? ' with-actions' : ''}` }, [
+      el(
+        'colgroup',
+        {},
+        ['pc', 'system', 'hook', 'login', 'waiting', 'tokens', 'sessions', isAdmin() ? 'actions' : null]
+          .filter(Boolean)
+          .map((name) => el('col', { class: `col-${name}` })),
+      ),
+      el('thead', {}, [
+        el('tr', {}, [
+          el('th', { text: 'PC' }),
+          el('th', { text: 'System' }),
+          el('th', { text: 'Pause hook', title: 'The check that blocks prompts while a developer is paused' }),
+          el('th', { text: 'Claude login', title: 'Claude Code has a saved login on this PC (TokenTally never reads it)' }),
+          el('th', { class: 'num', text: 'Waiting', title: 'Usage events not yet delivered to the server' }),
+          el('th', { class: 'num', text: 'Tokens' }),
+          el('th', { class: 'num', text: 'Sessions' }),
+          isAdmin() ? el('th', { class: 'pc-actions', text: '' }) : null,
+        ]),
+      ]),
+      el('tbody', {}, pcs.flatMap((pc) => pcRows(pc, usage.byDevice.get(pc.deviceId)))),
+    ]),
+  ]);
+}
+
+function figure(value, label) {
+  return el('div', { class: 'figure' }, [
+    el('div', { class: `figure-value${value === DASH ? ' na' : ''}`, text: value }),
+    el('div', { class: 'figure-label', text: label }),
+  ]);
+}
+
+function pauseArea(dev) {
+  const busy = admin.team.busy;
+  if (dev.paused) {
+    return el('div', { class: 'pause-banner' }, [
+      el('div', { class: 'grow' }, [
+        el('strong', { text: 'Claude Code is paused on all their PCs' }),
+        el('div', {
+          class: 'small',
+          text: `${dev.message ? `Message: “${dev.message}” · ` : ''}by ${dev.updatedBy ?? DASH} ${ago(dev.updatedAt)}`,
+        }),
+      ]),
+      isAdmin()
+        ? el('button', {
+            class: 'btn',
+            type: 'button',
+            disabled: busy,
+            text: 'Resume',
+            onclick: () => setPaused(dev.developer, false, ''),
+          })
+        : null,
+    ]);
+  }
+  if (!isAdmin()) return null;
   const input = el('input', {
     type: 'text',
     maxlength: '300',
-    placeholder: 'Message shown to the developer (optional)',
+    placeholder: 'Message shown when they try to use Claude Code (optional)',
     'aria-label': `Pause message for ${dev.developer}`,
   });
-  const head = el('div', { class: 'dev-head' }, [
-    avatar(dev.developer),
-    el('div', { class: 'grow' }, [
-      el('div', { class: 'who-name' }, [
-        dev.developer,
-        ' ',
-        dev.paused ? el('span', { class: 'pill warn', text: 'Paused' }) : null,
-      ]),
-      dev.paused
-        ? el('div', {
-            class: 'muted small',
-            text: `${dev.message ? `“${dev.message}” · ` : ''}by ${dev.updatedBy ?? DASH} ${ago(dev.updatedAt)}`,
-          })
-        : null,
-    ]),
-  ]);
-  const form = dev.paused
-    ? el('div', { class: 'actions' }, [
-        el('button', {
-          class: 'btn',
-          type: 'button',
-          disabled: c.busy,
-          text: 'Resume',
-          onclick: () => setPaused(dev.developer, false, ''),
-        }),
-      ])
-    : el(
-        'form',
-        {
-          class: 'pause-form',
-          onsubmit: (event) => {
-            event.preventDefault();
-            if (window.confirm(`Pause Claude Code for ${dev.developer} on all their PCs?`)) {
-              setPaused(dev.developer, true, input.value);
-            }
-          },
-        },
-        [input, el('button', { class: 'btn secondary', type: 'submit', disabled: c.busy, text: 'Pause' })],
-      );
-  return el('div', { class: 'dev-card' }, [head, form, ...dev.pcs.map(pcControls)]);
+  return el(
+    'form',
+    {
+      class: 'pause-form',
+      onsubmit: (event) => {
+        event.preventDefault();
+        if (window.confirm(`Pause Claude Code for ${dev.developer} on all their PCs?`)) {
+          const message = input.value;
+          input.value = '';
+          setPaused(dev.developer, true, message);
+        }
+      },
+    },
+    [input, el('button', { class: 'btn secondary', type: 'submit', disabled: busy, text: 'Pause' })],
+  );
 }
 
-function renderControls() {
-  const wait = loadingOr('controls', 'controls');
+/** One developer, or the PCs without one: a header with figures, then their PCs. */
+function teamCard(dev, usage) {
+  const named = dev.developer !== null;
+  const uses = dev.pcs.map((pc) => usage.byDevice.get(pc.deviceId));
+  const chats = uses.reduce((n, u) => n + (u?.chats ?? 0), 0);
+  const working = uses.some((u) => u?.working);
+  const online = dev.pcs.some((pc) => pc.online && !isBlocked(pc));
+  const problems = dev.pcs.reduce((n, pc) => n + pc.problems.length, 0);
+  const pending = dev.pcs.filter((pc) => pc.status === 'pending').length;
+  const own = usage.byDeveloper.get(keyOf(dev.developer));
+  const known = uses.filter((u) => u?.tokens !== null && u?.tokens !== undefined);
+  const allTime = known.length ? known.reduce((n, u) => n + u.tokens, 0) : null;
+  const lastSeen = dev.pcs.map((pc) => pc.lastSeenAt).filter(Boolean).sort().at(-1);
+
+  const presence = working
+    ? { dot: 'live', text: `Working now · ${chats} chat${chats === 1 ? '' : 's'} open` }
+    : chats
+      ? { dot: 'idle', text: `Idle · ${chats} chat${chats === 1 ? '' : 's'} open` }
+      : online
+        ? { dot: 'on', text: 'Online' }
+        : { dot: 'off', text: lastSeen ? `Offline · seen ${ago(lastSeen)}` : 'Not seen yet' };
+
+  const head = el('div', { class: 'team-head' }, [
+    named ? el('span', { class: 'avatar big', style: `background:hsl(${hue(dev.developer)} 55% 42%)`, text: initials(dev.developer), 'aria-hidden': 'true' }) : el('span', { class: 'avatar big unknown', text: '?', 'aria-hidden': 'true' }),
+    el('div', { class: 'grow' }, [
+      el('div', { class: 'team-name' }, [
+        named ? dev.developer : 'PCs without a developer name',
+        dev.paused ? el('span', { class: 'pill warn', text: 'Paused' }) : null,
+        problems ? el('span', { class: 'pill err', text: `${problems} problem${problems === 1 ? '' : 's'}` }) : null,
+        pending ? el('span', { class: 'pill warn', text: `${pending} waiting for approval` }) : null,
+      ]),
+      el('div', { class: 'pc-state' }, [
+        el('span', { class: `dot ${presence.dot}` }),
+        presence.text,
+        el('span', { class: 'muted', text: ` · ${dev.pcs.length} PC${dev.pcs.length === 1 ? '' : 's'}` }),
+      ]),
+    ]),
+    named
+      ? el('div', { class: 'figures' }, [
+          figure(compact(own?.today ?? null), 'today'),
+          figure(compact(own?.week ?? null), 'this week'),
+          figure(compact(allTime), 'all time'),
+        ])
+      : null,
+  ]);
+
+  const search = [dev.developer ?? '', ...dev.pcs.map((pc) => pc.pcName)].join(' ').toLowerCase();
+  const tags = [
+    working ? 'working' : null,
+    dev.paused ? 'paused' : null,
+    problems || pending ? 'attention' : null,
+  ].filter(Boolean);
+  return el(
+    'article',
+    {
+      class: `team-card${dev.paused ? ' paused' : ''}${problems ? ' has-problems' : ''}`,
+      'data-search': search,
+      'data-tags': tags.join(' '),
+    },
+    [head, named ? pauseArea(dev) : null, pcTable(dev.pcs, usage)],
+  );
+}
+
+/** Shows only the cards matching the search text and filter, without a redraw. */
+function applyTeamFilter() {
+  const words = teamUi.query.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const card of document.querySelectorAll('.team-card')) {
+    const tags = card.dataset.tags.split(' ');
+    const ok =
+      words.every((w) => card.dataset.search.includes(w)) && (teamUi.show === 'all' || tags.includes(teamUi.show));
+    card.hidden = !ok;
+    if (ok) shown += 1;
+  }
+  const none = document.getElementById('team-none');
+  if (none) none.hidden = shown > 0;
+  for (const button of document.querySelectorAll('.team-tools .filter')) {
+    if (button.dataset.show === teamUi.show) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function renderTeam(data) {
+  const wait = loadingOr('team', 'the team');
   if (wait) return [wait];
-  const { developers, unassigned } = admin.controls.data;
-  const message = admin.controls.message;
-  const cards =
-    developers.length === 0 && unassigned.length === 0
-      ? empty('No developers yet', 'Developers appear here once TokenTally is set up on their PCs.')
-      : el('div', { class: 'dev-cards' }, [
-          ...developers.map(developerCard),
-          unassigned.length
-            ? el('div', { class: 'dev-card' }, [
-                el('div', { class: 'who-name', text: 'PCs without a developer name' }),
-                ...unassigned.map(pcControls),
-              ])
-            : null,
-        ]);
-  return [
-    message ? el('div', { class: `notice ${message.tone}` }, [message.text]) : null,
-    section(
-      'Controls',
-      'Pause stops Claude Code from accepting new prompts on all of a developer’s PCs, within about a minute. It needs the TokenTally agent; if a PC cannot be reached it keeps working (fail open). Log out removes Claude Code’s saved login on one PC. Every action is recorded in the audit log.',
-      cards,
+  const { developers, unassigned } = admin.team.data;
+  const usage = teamUsage(data);
+  const groups = [...developers, ...(unassigned.length ? [{ developer: null, paused: false, pcs: unassigned }] : [])];
+  const pcs = groups.flatMap((g) => g.pcs);
+  const working = groups.filter((g) => g.pcs.some((pc) => usage.byDevice.get(pc.deviceId)?.working)).length;
+  const attention = pcs.filter((pc) => pc.problems.length || pc.status === 'pending').length;
+  const paused = developers.filter((d) => d.paused).length;
+  const message = admin.team.message;
+
+  const stats = el('div', { class: 'stats' }, [
+    stat('Developers', String(developers.length), `${working} working now`, 'accent'),
+    stat('PCs', String(pcs.length), `${pcs.filter((pc) => pc.online).length} online now`),
+    stat('Paused', String(paused), paused === 1 ? 'developer' : 'developers', paused ? 'warn' : null),
+    stat('Need attention', String(attention), 'PCs with a problem or waiting', attention ? 'warn' : null),
+  ]);
+
+  const tools = el('div', { class: 'team-tools' }, [
+    el('input', {
+      type: 'search',
+      class: 'search',
+      placeholder: 'Search developer or PC',
+      'aria-label': 'Search developer or PC',
+      value: teamUi.query,
+      oninput: (event) => {
+        teamUi.query = event.target.value;
+        applyTeamFilter();
+      },
+    }),
+    el(
+      'div',
+      { class: 'filters', role: 'group', 'aria-label': 'Show' },
+      Object.entries(TEAM_FILTERS).map(([key, label]) =>
+        el('button', {
+          type: 'button',
+          class: 'filter',
+          'data-show': key,
+          text: label,
+          onclick: () => {
+            teamUi.show = key;
+            applyTeamFilter();
+          },
+        }),
+      ),
     ),
+  ]);
+
+  const body =
+    groups.length === 0
+      ? empty('No one yet', 'Developers and their PCs appear here once TokenTally is installed and set up.')
+      : el('div', { class: 'team-list' }, [
+          ...groups.map((g) => teamCard(g, usage)),
+          el('div', { id: 'team-none', class: 'empty', hidden: true }, [
+            el('div', { class: 'empty-title', text: 'Nobody matches' }),
+            el('div', { text: 'Change the search or choose Everyone.' }),
+          ]),
+        ]);
+
+  const hint = isAdmin()
+    ? 'Everyone with TokenTally, their PCs and their health. Pause stops Claude Code accepting new prompts on all of a developer’s PCs within about a minute; a PC that cannot reach the server keeps working. Log out removes Claude Code’s saved login on one PC. Every action is in the audit log.'
+    : 'Everyone with TokenTally, their PCs and their health. Tokens are all-time totals per PC.';
+
+  // The filter is applied once the page is in the document.
+  queueMicrotask(applyTeamFilter);
+  return [
+    stats,
+    message ? el('div', { class: `notice ${message.tone}` }, [message.text]) : null,
+    section('Team', hint, el('div', {}, [tools, body])),
   ];
 }
+
+// ---------------------------------------------------------------- Audit page
 
 const AUDIT_LABELS = {
   login: 'Logged in',
@@ -1865,25 +1661,23 @@ function renderAudit() {
   return [section('Audit log', 'The latest 300 entries, newest first.', table)];
 }
 
+// ---------------------------------------------------------------- shell
+
 const PAGES = {
   live: renderLive,
   usage: renderUsage,
-  projects: renderProjects,
-  developers: renderDevelopers,
-  pcs: renderPcs,
-  controls: renderControls,
+  team: renderTeam,
   audit: renderAudit,
 };
 
 /** Pages a developer's own view does not show. */
-const STAFF_ONLY = new Set(['developers', 'pcs', 'controls', 'audit']);
-/** Pages only an admin sees (the server refuses the data to anyone else). */
-const ADMIN_ONLY = new Set(['controls']);
+const STAFF_ONLY = new Set(['team', 'audit']);
+
+/** Links to pages that were merged into the Team page still work. */
+const OLD_PAGES = { developers: 'team', pcs: 'team', controls: 'team', projects: 'live' };
 
 function allowed(page) {
-  if (auth.role === 'developer' && STAFF_ONLY.has(page)) return false;
-  if (auth.role !== 'admin' && ADMIN_ONLY.has(page)) return false;
-  return true;
+  return !(auth.role === 'developer' && STAFF_ONLY.has(page));
 }
 
 /** Reads the page, and on the usage page its filter, from the hash. */
@@ -1893,7 +1687,8 @@ function applyHash() {
     state.page = 'usage';
     state.view = hash;
   } else {
-    state.page = PAGES[hash] ? hash : 'live';
+    const page = OLD_PAGES[hash] ?? hash;
+    state.page = PAGES[page] ? page : 'live';
   }
   if (!allowed(state.page)) state.page = auth.role === 'developer' ? 'usage' : 'live';
 }
@@ -1962,9 +1757,8 @@ async function load() {
   } else {
     state.error = next.error;
   }
-  // The admin pages have their own data; redrawing would clear a pause
-  // message being typed.
-  if (!ADMIN_SOURCES[state.page]) render();
+  // Not while someone is typing: a redraw would throw away what they typed.
+  if (!typing()) render();
   else updateClock();
 }
 
@@ -1973,13 +1767,11 @@ window.addEventListener('hashchange', () => {
   applyHash();
   // A different filter needs different columns from the server.
   if (state.page === 'usage' && state.view !== before) load();
-  if (state.page === 'projects') loadProjects();
   loadAdminPage(state.page);
   render();
 });
 document.getElementById('refresh').addEventListener('click', () => {
   load();
-  if (state.page === 'projects') loadProjects();
   loadAdminPage(state.page);
 });
 document.getElementById('logout').addEventListener('click', async () => {
@@ -2001,14 +1793,11 @@ async function boot() {
   }
   applyHash();
   load();
-  if (state.page === 'projects') loadProjects();
   loadAdminPage(state.page);
   // Keep a wall-mounted screen current without a reload.
   setInterval(() => {
     load();
-    if (state.page === 'projects') loadProjects();
-    // Not while an admin is typing a pause message.
-    if (state.page !== 'controls') loadAdminPage(state.page);
+    loadAdminPage(state.page);
   }, 20_000);
   setInterval(updateClock, 10_000);
 }

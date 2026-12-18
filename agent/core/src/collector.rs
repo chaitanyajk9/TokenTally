@@ -235,15 +235,12 @@ impl CollectorState {
             .and_then(|t| t.cursor.version.clone())
     }
 
-    fn meta(&self, session: &str) -> (Option<String>, Option<String>, Option<i64>, Option<i64>) {
-        // The main transcript's folder and branch win over a subagent's.
-        let mut files: Vec<&FileCursor> = self.files_of(session).collect();
-        files.sort_by_key(|c| std::cmp::Reverse(c.last_at));
-        let project = files.iter().find_map(|c| c.project.clone());
-        let branch = files.iter().find_map(|c| c.git_branch.clone());
+    /// The oldest and newest reply of a session, across all its files.
+    fn span(&self, session: &str) -> (Option<i64>, Option<i64>) {
+        let files: Vec<&FileCursor> = self.files_of(session).collect();
         let first = files.iter().filter_map(|c| c.first_at).min();
         let last = files.iter().filter_map(|c| c.last_at).max();
-        (project, branch, first, last)
+        (first, last)
     }
 
     /// `usage.slots` events for sessions with changed slots. Unless `force`,
@@ -261,7 +258,7 @@ impl CollectorState {
         let mut events = Vec::new();
         for session in due {
             let pending: Vec<i64> = self.sessions[&session].pending.iter().copied().collect();
-            let (project, branch, first, last) = self.meta(&session);
+            let (first, last) = self.span(&session);
             for chunk in pending.chunks(SLOTS_PER_EVENT) {
                 let slots: Vec<serde_json::Value> = chunk
                     .iter()
@@ -278,8 +275,6 @@ impl CollectorState {
                     .collect();
                 let payload = json!({
                     "sessionId": session,
-                    "project": project,
-                    "gitBranch": branch,
                     "firstAt": first.map(iso),
                     "lastAt": last.map(iso),
                     "slots": slots,

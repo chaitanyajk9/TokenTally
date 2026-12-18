@@ -257,7 +257,8 @@ describe('device API with approval required', () => {
     assert.equal(row.output_tokens, 200);
     assert.equal(row.cache_read_tokens, 5000);
     assert.equal(row.thinking_tokens, null);
-    assert.equal(row.workspace, 'project');
+    assert.equal(row.workspace, null, 'the project folder is not recorded');
+    assert.equal(row.git_branch, null, 'nor the git branch');
 
     // Re-sending the identical batch must be recognised as duplicates.
     const replay = await post(
@@ -417,7 +418,8 @@ describe('admin API protection', () => {
     assert.equal((await get('/admin/data')).status, 401);
     assert.equal((await get('/admin/export')).status, 401);
     assert.equal((await get('/admin/export.csv')).status, 401);
-    assert.equal((await get('/admin/projects')).status, 401);
+    assert.equal((await get('/admin/team')).status, 401);
+    assert.equal((await get('/admin/projects')).status, 404, 'the projects report is gone');
   });
 
   test('a wrong password is refused', async () => {
@@ -526,7 +528,11 @@ describe('roles and CSRF', () => {
     const viewer = await login(VIEWER_PASSWORD);
     assert.equal(viewer.body.role, 'viewer');
     assert.equal((await get('/admin/dashboard', viewer.headers)).status, 200);
-    assert.equal((await get('/admin/projects', viewer.headers)).status, 200);
+    const team = await get('/admin/team', viewer.headers);
+    assert.equal(team.status, 200, 'a viewer sees the Team page');
+    assert.deepEqual(team.body.developers.map((d) => d.developer), ['Ada Lovelace']);
+    assert.equal(team.body.developers[0].pcs[0].pcName, 'dev-pc-1');
+    assert.equal((await get('/admin/controls', viewer.headers)).status, 403);
     const act = await post(`/admin/devices/${DEVICE}`, { action: 'revoke' }, viewer.headers);
     assert.equal(act.status, 403);
     assert.equal(db.prepare('SELECT status FROM devices').get().status, 'approved');
@@ -573,8 +579,8 @@ describe("a developer's own view", () => {
       [OTHER, 'bob-chat'],
     ]) {
       db.prepare(
-        `INSERT INTO sessions (session_id, device_id, state, workspace, first_seen_at, updated_at)
-         VALUES (?, ?, 'ended', 'proj', ?, ?)`,
+        `INSERT INTO sessions (session_id, device_id, state, first_seen_at, updated_at)
+         VALUES (?, ?, 'ended', ?, ?)`,
       ).run(session, device, at.toISOString(), at.toISOString());
       db.prepare(
         `INSERT INTO usage_slots (session_id, device_id, start, last_at, input_tokens, output_tokens,
@@ -591,12 +597,7 @@ describe("a developer's own view", () => {
     assert.equal(me.body.role, 'developer');
     assert.equal(me.body.developer, 'Ada Lovelace');
 
-    const report = await get('/admin/projects?developer=Bob', headers);
-    assert.deepEqual(
-      report.body.developers.map((d) => d.developer),
-      ['Ada Lovelace'],
-      'asking for someone else still returns only themselves',
-    );
+    assert.equal((await get('/admin/team', headers)).status, 403, 'the Team page is staff only');
     const dash = await get('/admin/dashboard', headers);
     assert.deepEqual(
       dash.body.devices.map((d) => d.deviceName),

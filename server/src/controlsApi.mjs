@@ -6,7 +6,8 @@ import { policyFor } from './agentApi.mjs';
  * The administrator's controls and the health of every PC:
  *
  *   GET  /admin/pcs                 one row per PC, with what is wrong (viewer+)
- *   GET  /admin/controls            developers with their pause state and PCs (admin)
+ *   GET  /admin/team                developers with their pause state and PCs (viewer+)
+ *   GET  /admin/controls            the same, kept for scripts written against it (admin)
  *   POST /admin/developers/policy   pause or resume a developer on all their PCs (admin)
  *   GET  /admin/audit               the audit log, newest first (viewer+)
  *
@@ -165,6 +166,11 @@ export function controlsView(db) {
 }
 
 export function handleControls(ctx, req, res) {
+  return sendJson(res, 200, controlsView(ctx.db));
+}
+
+/** The Team page: everyone, their PCs and their pause state. Viewers see it too. */
+export function handleTeam(ctx, req, res) {
   return sendJson(res, 200, controlsView(ctx.db));
 }
 

@@ -31,8 +31,6 @@ For each reply Claude Code receives, only:
 | Model name | `claude-opus-4-7` |
 | When it happened, in 15-minute blocks | `2026-12-18 10:15–10:30` |
 | The chat (session) ID | `3f2c…` (a random ID Claude Code makes) |
-| The project **folder name**, not its full path | `billing` (not `/home/ada/clients/acme/billing`) |
-| The git branch | `main` |
 | Claude Code's version | `2.1.346` |
 
 About the PC:
@@ -51,8 +49,10 @@ times above.
 
 - **Your prompts**: what you type to Claude.
 - **Claude's replies**: text, code, explanations.
-- **Your code and files**: their contents and names (only the project
-  folder's name is used).
+- **Your code and files**: their contents and names.
+- **Which project you work on**: no folder name or path, and no git branch.
+  (Servers that ran an earlier version kept project folder names and
+  branches; version 0.1.2 of the server deletes them.)
 - **Tool use**: commands Claude ran, files it read or edited, search
   results, and anything a tool returned.
 - **Chat titles and summaries.**
@@ -84,7 +84,7 @@ On your PC, TokenTally keeps:
 
 | Action | What happens on your PC |
 | --- | --- |
-| See your usage | Your manager sees the figures above, per day, project and chat. Ask your manager if you want to see your own. |
+| See your usage | Your manager sees the figures above, per day, PC and chat. Ask your manager if you want to see your own. |
 | **Pause** you | Claude Code shows "Paused by your manager." and the manager's message instead of sending new prompts, on all your PCs, within about a minute. Nothing else is blocked. |
 | **Resume** you | Claude Code works again within about a minute. |
 | **Log out** a PC | TokenTally runs `claude auth logout` on that PC, and deletes the saved Claude Code login if one is left. You log in again to continue. The login is deleted, never read or sent. |

@@ -44,7 +44,7 @@ TokenTally agent 0.1.0
 
 **Status** is one of: Recording, Can't reach server, Waiting for approval, Blocked by the
 administrator, or Paused by manager. **Hook** is `ok`, `repaired`, `locked`, `removed` or
-`failed`. A **Note** line, if any, says what is wrong in plain words. On the server side, the **PCs** page
+`failed`. A **Note** line, if any, says what is wrong in plain words. On the server side, the **Team** page
 shows the same picture for every PC.
 
 ---
@@ -77,7 +77,7 @@ log file you set for NSSM or launchd.
    starts. Start it once from the app menu (Windows: the Start menu), and it starts with the
    computer again.
 4. **Can it reach the server?** See [The server can't be reached](#the-server-cant-be-reached).
-5. **Was it blocked?** A blocked PC stops reporting on purpose. Check the **Controls** page.
+5. **Was it blocked?** A blocked PC stops reporting on purpose. Check the **Team** page.
 
 ---
 
@@ -97,7 +97,7 @@ The agent reports only what Claude Code records **on that PC**.
   `launchctl setenv`. Then restart the agent.
 - **It is waiting.** Usage appears within about a minute of each reply. To send at once, run
   `tokentally-agent sync`.
-- **Wrong developer name.** Usage goes under the name set on that PC. Check it on the PCs page,
+- **Wrong developer name.** Usage goes under the name set on that PC. Check it on the Team page,
   and fix it on the PC with `tokentally-agent setup --developer "Right Name"` (it asks for the
   uninstall password).
 
@@ -125,8 +125,8 @@ is lost unless the backlog grows beyond its limit (many days offline).
 
 ## "The server has not approved this PC yet"
 
-- If the server runs with `TT_REQUIRE_APPROVAL=true`, approve the PC on the **Controls** page.
-- If it was **blocked**, click **Unblock** on the Controls page.
+- If the server runs with `TT_REQUIRE_APPROVAL=true`, approve the PC on the **Team** page.
+- If it was **blocked**, click **Unblock** on the Team page.
 - If the **Audit** page shows "bad enrolment token", the installer was built with a different
   `TT_ENROLLMENT_TOKEN` from the server's. Make them match, and reinstall with a new build if
   needed.
@@ -171,7 +171,7 @@ If the hook keeps disappearing, consider [locked mode](ADMIN-GUIDE.md#locked-mod
 - The developer name must match. A pause applies to the name, so a PC set up as "Asha P." is not
   covered by a pause on "Asha Patel".
 
-**Blocked by mistake:** the message says "Paused by your manager". Check the **Controls** page
+**Blocked by mistake:** the message says "Paused by your manager". Check the **Team** page
 first. If the developer is not paused there:
 
 - The PC may be unable to reach the server, and the installers may be built with

@@ -3,16 +3,16 @@
 TokenTally shows a small company how its developers use **Claude Code**.
 The dashboard shows:
 
-- tokens recorded per developer, project folder, chat and model
+- tokens recorded per developer, PC, chat and model
 - who is working right now
 - the health of every PC
 
 An administrator can also **pause** a developer, **resume** them, or **log a
 PC out** of Claude Code.
 
-It records **usage metadata only**: token counts, model names, times, and
-project folder names. It never reads, stores or sends prompts, Claude's
-replies, code, file contents, or tool input and output. See
+It records **usage metadata only**: token counts, model names and times. It
+never reads, stores or sends prompts, Claude's replies, code, file contents,
+tool input and output, or which project or git branch anyone works on. See
 [docs/PRIVACY.md](docs/PRIVACY.md) for the full list.
 
 The figures are *tokens recorded*. They are not your Claude plan's usage
@@ -42,8 +42,8 @@ limit or what is left of it.
   developer is paused. It also runs headless with `--headless`.
 - **Server** ([server/](server/)): Node.js 22.13 or newer, with no
   dependencies. It stores everything in one SQLite file and serves the
-  dashboard. The pages are Live, Usage, Projects, Developers, PCs, Controls
-  and Audit.
+  dashboard. The pages are Live, Usage, Team (developers, their PCs and the
+  admin controls) and Audit.
 - **Releases** ([.github/workflows/](.github/workflows/)): pushing a tag
   builds the installers (`.deb`, `.msi`, `.exe`), a server tarball
   and a Docker image.

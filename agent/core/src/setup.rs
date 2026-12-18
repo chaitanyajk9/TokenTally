@@ -43,7 +43,7 @@ impl Setup {
     }
 }
 
-/// The notice shown on first run, in the tray app and in the terminal.
+/// The notice shown on first run, in the setup window and in the terminal.
 pub const PRIVACY_NOTICE: &str = "\
 TokenTally records how you use Claude Code on this PC and sends it to your
 company's TokenTally server.
@@ -51,11 +51,12 @@ company's TokenTally server.
 What is collected:
   - token counts by type (input, output, cache write, cache read)
   - number of replies, model names, and when they happened
-  - chat (session) ids, the project folder's name, the git branch
+  - chat (session) ids
   - Claude Code version, PC name, your name, and the operating system
 
 What is never collected:
   - your prompts, Claude's replies, code, file contents, tool inputs or outputs
+  - which project or folder you work in, or your git branch
   - anything from claude.ai, the Claude desktop app, browsers or other tools
   - your Claude login. It is never read or copied.
 

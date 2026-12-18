@@ -1,7 +1,6 @@
 import { audit } from './db.mjs';
 import { requestLogout } from './controlsApi.mjs';
 import { readJsonBody, sendJson } from './http.mjs';
-import { projectsCsv, projectsReport } from './projects.mjs';
 import {
   dailyUsage,
   defaultWeekBounds,
@@ -106,34 +105,6 @@ export function handleDashboard(ctx, req, res, url, session) {
       sessionCount: usage.get(d.deviceId)?.sessionCount ?? 0,
     })),
   });
-}
-
-function projectQuery(url, session) {
-  const scope = scopeOf(session);
-  const requested = url.searchParams.get('developer');
-  return {
-    from: parseInstant(url.searchParams.get('from')),
-    to: parseInstant(url.searchParams.get('to')),
-    // A developer session can only ever see itself, whatever it asks for.
-    developer: scope ?? (requested ? requested.slice(0, 120) : null),
-  };
-}
-
-export function handleProjects(ctx, req, res, url, session) {
-  return sendJson(res, 200, projectsReport(ctx.db, projectQuery(url, session)));
-}
-
-export function handleProjectsCsv(ctx, req, res, url, session) {
-  const body = projectsCsv(projectsReport(ctx.db, projectQuery(url, session)));
-  res.writeHead(200, {
-    'content-type': 'text/csv; charset=utf-8',
-    'content-disposition': `attachment; filename="tokentally-projects-${new Date()
-      .toISOString()
-      .slice(0, 10)}.csv"`,
-    'content-length': Buffer.byteLength(body),
-    'cache-control': 'no-store',
-  });
-  res.end(body);
 }
 
 export async function handleDeviceAction(ctx, req, res, deviceId, session) {

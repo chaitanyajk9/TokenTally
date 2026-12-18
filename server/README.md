@@ -40,7 +40,7 @@ repository root.
 | `src/deviceApi.mjs`, `src/ingest.mjs` | Registration and event ingest (agent and extension) |
 | `src/web.mjs`, `src/auth.mjs` | Dashboard sign-in, sessions, CSRF |
 | `src/adminApi.mjs`, `src/controlsApi.mjs` | Dashboard data, PCs, controls, audit |
-| `src/queries.mjs`, `src/projects.mjs`, `src/metrics.mjs` | Reports |
+| `src/queries.mjs`, `src/metrics.mjs` | Reports |
 | `src/backup.mjs` | Daily backups |
 | `public/` | The dashboard (plain HTML, CSS and JavaScript) |
 | `scripts/import.mjs` | ClaudeWatch import |

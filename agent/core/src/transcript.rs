@@ -3,11 +3,11 @@
 //! ## What is read
 //!
 //! Each line is deserialised into [`Line`], which names only usage metadata:
-//! the line type, timestamp, working folder, git branch, Claude Code version,
-//! message id, request id, model and the token counts. serde skips every other
-//! field without keeping it, so prompt text, replies, code, tool inputs and
-//! outputs, and Claude Code's generated chat titles never enter the agent.
-//! Only the folder's *name* (not its path) leaves this module.
+//! the line type, timestamp, Claude Code version, message id, request id,
+//! model and the token counts. serde skips every other field without keeping
+//! it, so prompt text, replies, code, tool inputs and outputs, Claude Code's
+//! generated chat titles, the working folder and the git branch never enter
+//! the agent.
 //!
 //! ## Counting rules (verified on real transcripts, see docs/ARCHITECTURE.md F4)
 //!
@@ -42,9 +42,8 @@ struct Line {
     #[serde(rename = "type")]
     kind: Option<String>,
     timestamp: Option<String>,
-    cwd: Option<String>,
-    #[serde(rename = "gitBranch")]
-    git_branch: Option<String>,
+    // The working folder (`cwd`) and git branch on each line are not read:
+    // TokenTally does not record which project anyone works on.
     version: Option<String>,
     #[serde(rename = "requestId")]
     request_id: Option<String>,
@@ -86,9 +85,6 @@ pub struct FileCursor {
     pub seen: HashSet<String>,
     /// This file's usage per slot start (ms).
     pub slots: BTreeMap<i64, Slot>,
-    /// Basename of the newest `cwd` seen.
-    pub project: Option<String>,
-    pub git_branch: Option<String>,
     pub version: Option<String>,
     /// Oldest and newest counted reply, ms.
     pub first_at: Option<i64>,
@@ -109,15 +105,6 @@ pub struct ReadOutcome {
     pub reset: bool,
     /// Lines that were not valid JSON.
     pub bad_lines: u32,
-}
-
-/// The folder name of a working directory, on any OS's path syntax.
-pub fn project_name(cwd: &str) -> Option<String> {
-    cwd.trim_end_matches(['/', '\\'])
-        .rsplit(['/', '\\'])
-        .next()
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().take(200).collect())
 }
 
 fn head_hash(file: &mut File, len: u64) -> io::Result<String> {
@@ -213,14 +200,6 @@ impl FileCursor {
             };
             if line.kind.as_deref() != Some("assistant") {
                 continue;
-            }
-            if let Some(cwd) = line.cwd.as_deref() {
-                if let Some(name) = project_name(cwd) {
-                    self.project = Some(name);
-                }
-            }
-            if let Some(branch) = line.git_branch.filter(|b| !b.is_empty()) {
-                self.git_branch = Some(branch.chars().take(200).collect());
             }
             if let Some(version) = line.version.filter(|v| !v.is_empty()) {
                 self.version = Some(version.chars().take(40).collect());

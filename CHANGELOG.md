@@ -2,6 +2,25 @@
 
 All notable changes are listed here. Versions follow semantic versioning.
 
+## 0.1.2 (2026-12-18)
+
+- The dashboard's Developers, PCs and Controls pages are now one **Team**
+  page. Each developer has a card with whether they are working now, their
+  tokens today, this week and all time, and their pause state; under it,
+  each of their PCs with its health, problems, tokens and sessions. Admins
+  pause and resume, and approve, block, log out and remove PCs, from the
+  same card. Viewers see the page without the controls. Search, and filters
+  for working now, needs attention and paused. Old links to the removed
+  pages open the Team page.
+- The Projects page, `/admin/projects` and `/admin/projects.csv` are
+  removed.
+- Which project anyone works on is no longer recorded. The agent no longer
+  reads the working folder or git branch from Claude Code's transcripts, the
+  server ignores them from older agents and the extension, and the server's
+  schema v5 deletes the folder names and branches already stored.
+- The dashboard no longer redraws while someone is typing in it, so the
+  Team page refreshes itself every 20 seconds like the others.
+
 ## 0.1.1 (2026-12-18)
 
 - No user interface on the PCs. The tray icon, its menu and the status

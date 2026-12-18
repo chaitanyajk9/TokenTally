@@ -71,6 +71,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   ended_at                TEXT,
   end_reason              TEXT,
   state                   TEXT NOT NULL DEFAULT 'active',
+  -- No longer written, and cleared by migration 5: the server does not
+  -- record which project anyone works on. Kept so older databases still fit.
   workspace               TEXT,
   git_branch              TEXT,
   claude_code_version     TEXT,
@@ -236,8 +238,27 @@ function migrate(db) {
       db.exec(V4_DDL);
       indexIfPossible(db, 'idx_devices_token', 'devices', 'token_hash');
       indexIfPossible(db, 'idx_slots_session', 'usage_slots', 'session_id');
-      indexIfPossible(db, 'idx_sessions_workspace', 'sessions', 'workspace');
       db.exec('PRAGMA user_version = 4');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+  // Version 5: project folders and git branches are no longer kept. Any
+  // recorded before are wiped.
+  if (version < 5) {
+    // A hand-made old database can lack either column.
+    const have = new Set(db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name));
+    const clear = ['workspace', 'git_branch'].filter((c) => have.has(c));
+    db.exec('BEGIN');
+    try {
+      if (clear.length) {
+        db.exec(`UPDATE sessions SET ${clear.map((c) => `${c} = NULL`).join(', ')}
+                  WHERE ${clear.map((c) => `${c} IS NOT NULL`).join(' OR ')}`);
+      }
+      db.exec('DROP INDEX IF EXISTS idx_sessions_workspace');
+      db.exec('PRAGMA user_version = 5');
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
@@ -315,7 +336,7 @@ export function initialise(db) {
   return db;
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Test helper: a throwaway in-memory database. */
 export function openTestDatabase() {

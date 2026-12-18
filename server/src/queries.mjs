@@ -39,8 +39,6 @@ function sessionRow(row) {
     endedAt: row.ended_at,
     endReason: row.end_reason,
     state: row.state,
-    workspace: row.workspace,
-    gitBranch: row.git_branch,
     durationMs: row.duration_ms,
     promptCount: row.prompt_count,
     messageCount: row.message_count,

@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use tokentally_core::collector::CollectorState;
 use tokentally_core::events::Event;
 use tokentally_core::queue::Queue;
-use tokentally_core::transcript::project_name;
 use tokentally_core::usage::now_ms;
 
 const SID: &str = "8ba59722-a649-4a45-a7be-d4998db4a10d";
@@ -162,8 +161,9 @@ fn streaming_duplicates_count_once() {
     assert_eq!(slot["totals"]["inputTokens"], 11);
     assert_eq!(slot["totals"]["cacheReadInputTokens"], 2100);
     assert_eq!(slot["models"], json!({ "claude-opus-5-5": 2 }));
-    assert_eq!(events[0]["payload"]["project"], "billing");
-    assert_eq!(events[0]["payload"]["gitBranch"], "main");
+    // The working folder and git branch on each line are never reported.
+    assert!(events[0]["payload"].get("project").is_none());
+    assert!(events[0]["payload"].get("gitBranch").is_none());
 
     // The same message appearing again later (another streamed line) is not new.
     f.append(
@@ -468,22 +468,10 @@ fn activity_reports_working_then_idle_then_ended() {
     );
 }
 
-#[test]
-fn project_names_from_any_path_style() {
-    assert_eq!(
-        project_name("/home/ada/billing").as_deref(),
-        Some("billing")
-    );
-    assert_eq!(
-        project_name("C:\\Users\\ada\\web site\\").as_deref(),
-        Some("web site")
-    );
-    assert_eq!(project_name("/").as_deref(), None);
-}
-
 /// Rule 1: usage metadata only, never content. Secret-looking text in
 /// prompts, replies, tool inputs and outputs, titles and the folder path must
-/// not reach the queue on disk or the body sent to the server.
+/// not reach the queue on disk or the body sent to the server, and neither
+/// may the project folder's name or the git branch.
 #[test]
 fn no_content_leaks_into_what_is_stored_or_sent() {
     let f = Fixture::new();
@@ -531,9 +519,16 @@ fn no_content_leaks_into_what_is_stored_or_sent() {
             "collector state leaks {secret}"
         );
     }
+    // The state file stays on the PC and names transcript files by path, and
+    // Claude Code names its folders after the project. What leaves the PC,
+    // and what waits to leave it, has neither the folder nor the branch.
+    for (what, text) in [("request body", &body), ("queue file", &stored)] {
+        assert!(!text.contains("/home/ada"), "{what} has the folder path");
+        assert!(!text.contains("billing"), "{what} has the project folder");
+        assert!(!text.contains("\"main\""), "{what} has the git branch");
+    }
     assert!(
-        !body.contains("/home/ada"),
-        "only the folder name is sent, not its path"
+        !state_file.contains("\"main\""),
+        "collector state has the git branch"
     );
-    assert!(body.contains("\"billing\""));
 }

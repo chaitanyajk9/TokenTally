@@ -121,7 +121,7 @@ Install the new version on one PC of each kind, ideally your own:
 - Use Claude Code for a minute, run `tokentally-agent sync`, and check the dashboard shows the
   usage.
 - Uninstall on a test PC: a wrong password must stop it, the right one must remove it.
-- Pause yourself on the **Controls** page, and check Claude Code shows the pause message. Then
+- Pause yourself on the **Team** page, and check Claude Code shows the pause message. Then
   resume.
 
 ### 5. Publish
@@ -156,7 +156,7 @@ writes `latest.json` last. Then:
 - **Ubuntu** and **`.msi`** PCs don't update themselves, because that needs an administrator.
   Install the new `.deb` or deploy the new `.msi` the same way as the first one.
 
-Check the **PCs** page over the next day: the version column should move to the new version.
+Check the **Team** page over the next day: each PC's System column should show the new version.
 
 **To stop an update going out**, delete `latest.json` from the update folder. **To roll back**,
 publish the older release again with the script. Agents never install a version older than their

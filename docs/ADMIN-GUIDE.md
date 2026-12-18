@@ -42,13 +42,10 @@ including viewers and developers, is then signed out.
 |---|---|
 | **Live** | Who is using Claude Code today, and whether each session is working or idle |
 | **Usage** | Tokens recorded per developer by week (Tuesday to Monday), month or all time, a ranking, and usage by model |
-| **Developers** | Every PC with its developer, status, sessions today and tokens recorded this week |
-| **Projects** | For a date range: developer → project folder → each chat, with its start time, git branch, token types, replies and models. Chats are not titled, because titles would come from the conversation. |
-| **PCs** | Every PC with its health (see [PC health](#pc-health)) |
-| **Controls** (admin) | Pause and resume per developer; log out, approve, block and remove per PC |
+| **Team** | One card per developer: whether they are working now, tokens today, this week and all time, and whether they are paused. Under it, each of their PCs with its health (see [PC health](#pc-health)), tokens and sessions. Admins also get the controls here: **Pause** and **Resume** per developer; **Approve**, **Block**, **Unblock**, **Log out** and **Remove** per PC. Viewers see the page without the controls. Search by name, or show only who is working now, who needs attention, or who is paused. |
 | **Audit** | Every admin action and its result |
 
-A project is shown by its **folder name only** (for example `billing-api`), never the full path.
+TokenTally does not record which project or git branch anyone works on.
 
 ---
 
@@ -56,7 +53,7 @@ A project is shown by its **folder name only** (for example `billing-api`), neve
 
 TokenTally shows **tokens recorded**: the token counts Claude Code wrote on each PC, added up.
 It is **not** your plan's quota or limit. Anthropic does not publish how quota is worked out,
-and it may count things differently. Use TokenTally to compare people, projects and weeks with
+and it may count things differently. Use TokenTally to compare people, PCs and weeks with
 each other, not to predict when a limit will be reached.
 
 The four token types are:
@@ -76,7 +73,7 @@ Work done by Claude Code's helper agents (subagents) counts under the chat that 
 
 A pause stops one developer sending **new prompts** to Claude Code, on every PC they use.
 
-1. Open **Controls**.
+1. Open **Team**.
 2. Find the developer, optionally type a message (up to 300 characters), and click **Pause**.
 3. Confirm.
 
@@ -93,12 +90,12 @@ pause, click **Resume**. That also takes effect within about a minute.
 - The pause is per **developer name**, so it covers every PC registered under that name.
   Spelling counts, but upper and lower case don't.
 - It works only on PCs running the **TokenTally agent**. PCs that still run the old ClaudeWatch
-  extension cannot be paused. The PCs page marks them.
+  extension cannot be paused. The Team page marks them.
 - If a PC is switched off, it picks up the pause when it next starts.
 - The pause works through a hook in Claude Code's settings. A developer could remove it, but
-  the agent puts it back within a minute, and the PCs page shows "Pause hook was removed and put
+  the agent puts it back within a minute, and the Team page shows "Pause hook was removed and put
   back". [Locked mode](#locked-mode) stops this entirely.
-- If a pause has not reached a PC after 3 minutes, the PCs page shows "Pause not applied on this
+- If a pause has not reached a PC after 3 minutes, the Team page shows "Pause not applied on this
   PC".
 
 ---
@@ -108,8 +105,8 @@ pause, click **Resume**. That also takes effect within about a minute.
 This signs Claude Code out on one PC. Use it when a PC changes hands, a laptop is lost, or
 someone leaves.
 
-1. Open **Controls**, find the PC, and click **Log out**. Confirm.
-2. The button changes to "Log out waiting for the PC", then "Log out in progress".
+1. Open **Team**, find the PC under its developer, and click **Log out**. Confirm.
+2. The button changes to "Log out waiting", then "Logging out…".
 3. The result appears on the **Audit** page, and under the PC: "Last log out …: done" or
    "failed".
 
@@ -127,14 +124,14 @@ A log out does not stop someone signing in again. To keep someone out, **pause**
 ## Approving, blocking and removing PCs
 
 **New PCs** join on their own when the agent is installed. If the server runs with
-`TT_REQUIRE_APPROVAL=true`, a new PC shows "Waiting for approval" on **Controls** instead. Click
+`TT_REQUIRE_APPROVAL=true`, a new PC shows "Waiting for approval" on **Team** instead. Click
 **Approve** or **Block**. If the installers were built with an enrolment token, only they can
 register at all.
 
 **Block** stops a PC reporting usage. Its usage so far is kept. A blocked PC cannot register
 again until you click **Unblock**.
 
-**Remove PC** deletes the PC **and all usage recorded from it**. This cannot be undone. Use it
+**Remove** deletes the PC **and all usage recorded from it**. This cannot be undone. Use it
 only for test PCs or mistakes. If TokenTally is still installed on that PC, it registers again as
 a new PC. To keep a retired PC's history, leave it, or block it.
 
@@ -142,7 +139,9 @@ a new PC. To keep a retired PC's history, leave it, or block it.
 
 ## PC health
 
-The **PCs** page lists every PC. A red row has a problem:
+The **Team** page shows every PC under its developer. A PC with a problem has a red row, with
+the problem written under it, and its developer's card has a red edge. **Needs attention**
+shows only those, and PCs waiting for approval. The problems are:
 
 | Problem | What to do |
 |---|---|
@@ -189,7 +188,7 @@ only an administrator can change, and Claude Code always obeys it.
 | Windows `.exe` | Not possible: it installs without admin rights |
 | Any, by hand | `sudo tokentally-agent lock` (Windows: an administrator prompt) |
 
-When locked, the PCs page shows the hook as "locked". Uninstalling the `.deb` or `.msi` turns
+When locked, the Team page shows the hook as "locked". Uninstalling the `.deb` or `.msi` turns
 locked mode off.
 
 `TT_LOCKED_HOOKS_ONLY=true` goes further. It also turns off every hook and plugin hook the
@@ -218,7 +217,7 @@ get the new version.
 **What it can't do:** an administrator of a PC can always delete program files by hand, and a
 person can delete their own folder under the per-user Windows `.exe`. The protection is only as
 strong as the PC's user accounts, so developers should be standard users. If TokenTally is removed
-anyway, the PC stops reporting and the **PCs** page shows it as silent after two working days.
+anyway, the PC stops reporting and the **Team** page shows it as silent after two working days.
 
 ---
 
@@ -239,7 +238,7 @@ the TokenTally server, so you can switch one PC at a time.
    the switch. That is the more accurate number.
 4. **Remove the extension** from VS Code on that PC when you are ready. Until then it is
    harmless.
-5. On the **PCs** page, the "client" column shows which PCs still run the extension. The old
+5. On the **Team** page, the System column shows which PCs still run the old extension. The old
    extension PC entries stop reporting and become silent. Block them once the agent is
    reporting, so they stop being flagged.
 

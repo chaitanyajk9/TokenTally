@@ -176,7 +176,12 @@ try {
       timeout: 10_000,
     });
   };
-  const projects = async () => (await get('/admin/projects')).json();
+  /** Tokens recorded per chat, and in all. */
+  const usage = async () => {
+    const data = await (await get('/admin/data')).json();
+    const chats = Object.fromEntries(data.sessions.map((c) => [c.sessionId, c.grandTotal]));
+    return { chats, total: data.byDeveloper.reduce((sum, d) => sum + (d.grandTotal ?? 0), 0), sessions: data.sessions };
+  };
 
   // ---- setup, status before running, sync ----
   const setup = agent('setup', '--pc-name', 'e2e-pc', '--developer', 'E2E Dev');
@@ -187,16 +192,22 @@ try {
   check(sync.status === 0, `sync exits 0 (${sync.status})\n${sync.stdout}${sync.stderr}`);
   check(/Recording/.test(sync.stdout), 'sync reports Recording');
 
-  let report = await projects();
-  const dev = report.developers.find((d) => d.developer === 'E2E Dev') ?? report.developers[0];
-  const byName = Object.fromEntries((dev?.projects ?? []).map((p) => [p.project, p.tokens]));
-  check(report.total.tokens === expectShop + expectApi, `team total ${report.total.tokens} = ${expectShop + expectApi}`);
-  check(byName.shop === expectShop, `project shop ${byName.shop} = ${expectShop}`);
-  check(byName.api === expectApi, `project api ${byName.api} (with subagent) = ${expectApi}`);
+  let report = await usage();
+  check(report.total === expectShop + expectApi, `team total ${report.total} = ${expectShop + expectApi}`);
+  check(report.chats[sidShop] === expectShop, `chat one ${report.chats[sidShop]} = ${expectShop}`);
+  check(report.chats[sidApi] === expectApi, `chat two ${report.chats[sidApi]} (with subagent) = ${expectApi}`);
+  check(
+    report.sessions.every((c) => !('workspace' in c) && !('gitBranch' in c)),
+    'no project folder or git branch is recorded',
+  );
 
   const again = agent('sync');
-  report = await projects();
-  check(again.status === 0 && report.total.tokens === expectShop + expectApi, 'a second sync changes nothing');
+  report = await usage();
+  check(again.status === 0 && report.total === expectShop + expectApi, 'a second sync changes nothing');
+
+  const team = await (await get('/admin/team')).json();
+  const member = team.developers.find((d) => d.developer === 'E2E Dev');
+  check(member?.pcs?.[0]?.pcName === 'e2e-pc', 'the Team page lists the developer with their PC');
 
   const status = agent('status');
   check(status.status === 0 && status.stdout.includes('e2e-pc / E2E Dev'), 'status shows PC and developer');
@@ -269,6 +280,7 @@ try {
     check(!exported.includes(secret), `server export has no "${secret}"`);
     check(!agentFiles.includes(secret), `agent data folder has no "${secret}"`);
   }
+  check(!/"(shop|api|main)"/.test(exported), 'server export has no project folder or git branch');
 
   // ---- headless: a new reply arrives while it runs; SIGTERM stops it cleanly ----
   if (process.platform !== 'win32') {
@@ -286,8 +298,8 @@ try {
       headless.on('exit', (c) => (clearTimeout(t), resolve(c)));
     });
     check(code === 0, `headless stops on SIGTERM with 0 (${code})`);
-    report = await projects();
-    check(report.total.tokens === expectShop + expectApi, `headless delivered the new reply (${report.total.tokens})`);
+    report = await usage();
+    check(report.total === expectShop + expectApi, `headless delivered the new reply (${report.total})`);
     if (code !== 0) console.error(log);
   }
 } catch (err) {
