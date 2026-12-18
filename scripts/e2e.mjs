@@ -115,6 +115,8 @@ const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning',
   },
   stdio: ['ignore', 'ignore', 'inherit'],
 });
+let serverExit = null;
+server.on('exit', (code, signal) => (serverExit = signal ?? code));
 const agentEnv = {
   ...process.env,
   TT_SERVER_URL: base,
@@ -134,6 +136,7 @@ try {
     try {
       if ((await fetch(`${base}/healthz`)).ok) break;
     } catch {}
+    if (serverExit !== null) throw new Error(`server exited before it was ready (${serverExit})`);
     if (i > 100) throw new Error('server did not start');
     await sleep(100);
   }

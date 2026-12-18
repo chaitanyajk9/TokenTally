@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { initialise, SCHEMA_VERSION } from '../src/db.mjs';
 
@@ -80,7 +81,19 @@ export function importDatabase(source, target) {
   }
 }
 
-if (process.argv[1] && import.meta.url === `file://${path.resolve(process.argv[1])}`) {
+/** True when this file was started directly (`node file.mjs`), on every OS. */
+function isMainModule(url) {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(url);
+  let started = path.resolve(process.argv[1]);
+  try {
+    started = fs.realpathSync(started); // Node reports the main module's real path
+  } catch {}
+  // Windows paths are case-insensitive, and the drive letter's case can differ.
+  return process.platform === 'win32' ? self.toLowerCase() === started.toLowerCase() : self === started;
+}
+
+if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
   const toIndex = args.indexOf('--to');
   const target =
