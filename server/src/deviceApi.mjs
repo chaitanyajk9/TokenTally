@@ -4,7 +4,7 @@ import { bearerToken, generateToken, hashToken, secretMatches, tokenMatches } fr
 import { field, readJsonBody, requiredUuid, sendJson } from './http.mjs';
 
 /**
- * The device-facing API the ClaudeWatch extension speaks.
+ * The legacy device API the predecessor VS Code extension speaks (the agent uses /api/v1, see agentApi.mjs).
  *
  * Response shapes here are dictated by the Zod schemas in the extension
  * (`src/models/device.ts`, `src/models/events.ts`). The extension validates
@@ -191,7 +191,7 @@ export async function handleRegister(ctx, req, res) {
   return sendJson(res, 200, {
     status: 'pending',
     serverDeviceId: deviceId,
-    message: 'Awaiting administrator approval on the ClaudeWatch server.',
+    message: 'Awaiting administrator approval on the TokenTally server.',
   });
 }
 

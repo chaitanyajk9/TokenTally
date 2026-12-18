@@ -1,15 +1,20 @@
 /*
- * ClaudeWatch central dashboard.
+ * TokenTally dashboard.
  *
  * Plain DOM, no framework and no build step, so the server stays dependency
  * free and the page can be read and modified in place on the host machine.
  *
- * Three pages, chosen by the URL hash:
+ * Pages, chosen by the URL hash:
  *   #live        who is running Claude Code right now, on which project
  *   #week, #month, #all, #ranking
  *                usage per developer by day, week or month, and the all-time
  *                ranking (filters of one usage page)
- *   #developers  every developer and PC, with the admin actions
+ *   #projects    developer → project folder → chat, for a chosen range
+ *   #developers  every developer and PC
+ *
+ * Access comes from a login session (cookie). Every POST carries the
+ * session's CSRF token. A developer opening their own view from the tray sees
+ * only their own figures; the server never sends anyone else's.
  *
  * A metric that was never reported by Claude Code renders as an em dash,
  * never as 0. Conflating the two would misrepresent a developer's usage.
@@ -194,6 +199,37 @@ const state = {
  */
 function api(path) {
   return new URL(path, window.location.origin).toString();
+}
+
+/** The login session: role (admin, viewer or developer) and CSRF token. */
+const auth = { role: null, csrf: null, developer: null };
+
+/** GET JSON; a lost session goes back to the login page. */
+async function getJson(path) {
+  const res = await fetch(api(path), { credentials: 'same-origin' });
+  if (res.status === 401) {
+    location.replace('/login');
+    throw new Error('Logged out');
+  }
+  if (!res.ok) throw new Error(`The server responded ${res.status}.`);
+  return res.json();
+}
+
+/** POST JSON with the CSRF token. */
+async function postJson(path, body) {
+  const res = await fetch(api(path), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'x-csrf-token': auth.csrf ?? '' },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (res.status === 401) {
+    location.replace('/login');
+    throw new Error('Logged out');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `The server responded ${res.status}.`);
+  return data;
 }
 
 // ---------------------------------------------------------------- Live page
@@ -1122,7 +1158,7 @@ function renderDevelopers(data) {
 
   const table =
     rows.length === 0
-      ? empty('No PCs yet', 'A PC appears here once ClaudeWatch is installed and set up on it.')
+      ? empty('No PCs yet', 'A PC appears here once TokenTally is installed and set up on it.')
       : el('div', { class: 'table-wrap' }, [
           el('table', {}, [
             el('thead', {}, [
@@ -1147,21 +1183,301 @@ function renderDevelopers(data) {
 
   return [
     el('div', { class: 'stats' }, [
-      stat('Developers', String(people.size), 'with ClaudeWatch installed', 'accent'),
+      stat('Developers', String(people.size), 'with TokenTally installed', 'accent'),
       stat('PCs', String(data.devices.length), `${online} online now`),
       stat('Working now', String(workingDevices.size), 'PCs active in the last 10 minutes'),
     ]),
     section(
       'Developers and PCs',
-      'Everyone with ClaudeWatch installed. A new PC appears here by itself once ClaudeWatch is set up on it.',
+      'Everyone with TokenTally installed. A new PC appears here by itself once TokenTally is set up on it.',
       table,
     ),
   ];
 }
 
+
+// ---------------------------------------------------------------- Projects page
+
+/**
+ * Developer → project folder → chat, for today, this week (Tuesday to
+ * Monday), this month, all time or a custom range, all in local time. Chats
+ * with no replies and no tokens in the range are left out by the server, and
+ * so are projects and developers with nothing left.
+ */
+const PROJECT_RANGES = {
+  today: 'Today',
+  week: 'This week',
+  month: 'This month',
+  all: 'All time',
+  custom: 'Custom',
+};
+
+const projects = {
+  range: 'week',
+  from: '',
+  to: '',
+  developer: '',
+  data: null,
+  error: null,
+  open: new Set(),
+};
+
+function localDateInput(date) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+/** [from, to) as Dates for the chosen range, or [null, null] for all time. */
+function projectBounds() {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  switch (projects.range) {
+    case 'today': {
+      const end = new Date(midnight);
+      end.setDate(end.getDate() + 1);
+      return [midnight, end];
+    }
+    case 'week': {
+      const b = weekBounds(0);
+      return [b[0], b[7]];
+    }
+    case 'month': {
+      const start = new Date(midnight.getFullYear(), midnight.getMonth(), 1);
+      return [start, new Date(midnight.getFullYear(), midnight.getMonth() + 1, 1)];
+    }
+    case 'custom': {
+      const from = projects.from ? new Date(`${projects.from}T00:00:00`) : null;
+      let to = null;
+      if (projects.to) {
+        to = new Date(`${projects.to}T00:00:00`);
+        to.setDate(to.getDate() + 1); // the end date is included
+      }
+      return [from, to];
+    }
+    default:
+      return [null, null];
+  }
+}
+
+function projectQuery() {
+  const [from, to] = projectBounds();
+  const params = new URLSearchParams();
+  if (from) params.set('from', from.toISOString());
+  if (to) params.set('to', to.toISOString());
+  if (projects.developer) params.set('developer', projects.developer);
+  return params.toString();
+}
+
+let projectSeq = 0;
+async function loadProjects() {
+  const seq = ++projectSeq;
+  try {
+    const data = await getJson(`/admin/projects?${projectQuery()}`);
+    if (seq !== projectSeq) return;
+    projects.data = data;
+    projects.error = null;
+  } catch (err) {
+    if (seq !== projectSeq) return;
+    projects.error = String(err.message ?? err);
+  }
+  if (state.page === 'projects') render();
+}
+
+function tokenCells(node) {
+  const t = node.totals;
+  return [
+    el('td', { class: 'num strong', text: node.tokens ? compact(node.tokens) : DASH }),
+    el('td', { class: 'num', text: t.inputTokens === null ? DASH : compact(t.inputTokens) }),
+    el('td', { class: 'num', text: t.outputTokens === null ? DASH : compact(t.outputTokens) }),
+    el('td', {
+      class: 'num',
+      text: t.cacheCreationInputTokens === null ? DASH : compact(t.cacheCreationInputTokens),
+    }),
+    el('td', {
+      class: 'num',
+      text: t.cacheReadInputTokens === null ? DASH : compact(t.cacheReadInputTokens),
+    }),
+    el('td', { class: 'num', text: num(node.replies) }),
+    el('td', {
+      text:
+        Object.keys(node.models)
+          .sort((a, b) => node.models[b] - node.models[a])
+          .map(modelName)
+          .join(', ') || DASH,
+    }),
+    el('td', { text: node.firstAt ? startedLabel(node.firstAt) : DASH }),
+    el('td', { text: node.lastAt ? ago(node.lastAt) : DASH }),
+  ];
+}
+
+function treeRow(level, key, label, node, hasChildren) {
+  const expanded = projects.open.has(key);
+  const name = hasChildren
+    ? el('button', {
+        class: 'tree-toggle',
+        type: 'button',
+        'aria-expanded': String(expanded),
+        text: label,
+        onclick: () => {
+          if (projects.open.has(key)) projects.open.delete(key);
+          else projects.open.add(key);
+          render();
+        },
+      })
+    : label;
+  return el('tr', { class: `tree-row level-${level}` }, [el('td', {}, [name]), ...tokenCells(node)]);
+}
+
+function chatLabel(chat) {
+  const parts = [chat.startedAt ? startedLabel(chat.startedAt) : 'Chat'];
+  if (chat.gitBranch) parts.push(chat.gitBranch);
+  parts.push(chat.sessionId.slice(0, 8));
+  if (chat.device) parts.push(chat.device);
+  return parts.join(' · ');
+}
+
+function projectFilters(developers) {
+  const set = (patch) => {
+    Object.assign(projects, patch);
+    loadProjects();
+    render();
+  };
+  const ranges = el(
+    'nav',
+    { class: 'filters', 'aria-label': 'Range' },
+    Object.entries(PROJECT_RANGES).map(([key, label]) =>
+      el('a', {
+        href: '#projects',
+        class: 'filter',
+        text: label,
+        'aria-current': projects.range === key ? 'page' : null,
+        onclick: (event) => {
+          event.preventDefault();
+          if (key === 'custom' && !projects.from) {
+            const b = weekBounds(0);
+            projects.from = localDateInput(b[0]);
+            projects.to = localDateInput(new Date());
+          }
+          set({ range: key });
+        },
+      }),
+    ),
+  );
+  const custom =
+    projects.range === 'custom'
+      ? [
+          el('label', { text: 'From ' }, [
+            el('input', {
+              type: 'date',
+              value: projects.from,
+              onchange: (e) => set({ from: e.target.value }),
+            }),
+          ]),
+          el('label', { text: 'To ' }, [
+            el('input', {
+              type: 'date',
+              value: projects.to,
+              onchange: (e) => set({ to: e.target.value }),
+            }),
+          ]),
+        ]
+      : [];
+  const developerPicker =
+    auth.role === 'developer'
+      ? null
+      : el(
+          'select',
+          { 'aria-label': 'Developer', onchange: (e) => set({ developer: e.target.value }) },
+          [
+            el('option', { value: '', text: 'All developers' }),
+            ...developers.map((name) =>
+              el('option', { value: name, text: name, selected: name === projects.developer }),
+            ),
+          ],
+        );
+  const csv = el('a', {
+    class: 'btn secondary',
+    href: api(`/admin/projects.csv?${projectQuery()}`),
+    text: 'Download CSV',
+  });
+  return el('div', { class: 'filter-bar' }, [ranges, ...custom, developerPicker, csv]);
+}
+
+function renderProjects(data) {
+  const names = [
+    ...new Set(data.devices.map((d) => d.developerName?.trim()).filter((n) => n && n.length > 0)),
+  ].sort((a, b) => a.localeCompare(b));
+  const filters = projectFilters(names);
+
+  if (projects.error) {
+    return [
+      filters,
+      el('div', { class: 'notice warn' }, [el('strong', { text: 'Could not load projects' }), projects.error]),
+    ];
+  }
+  if (!projects.data) return [filters, el('p', { class: 'loading', text: 'Loading…' })];
+
+  const report = projects.data;
+  if (report.developers.length === 0) {
+    return [
+      filters,
+      section('Projects', null, empty('No usage in this range', 'Chats with no replies and no tokens are not listed.')),
+    ];
+  }
+
+  // A single developer starts expanded, so there is something to see.
+  if (report.developers.length === 1) projects.open.add(`d:${report.developers[0].developer}`);
+
+  const rows = [];
+  for (const dev of report.developers) {
+    const devKey = `d:${dev.developer}`;
+    rows.push(treeRow(0, devKey, dev.developer, dev, true));
+    if (!projects.open.has(devKey)) continue;
+    for (const project of dev.projects) {
+      const projectKey = `${devKey}/p:${project.project}`;
+      rows.push(treeRow(1, projectKey, project.project, project, true));
+      if (!projects.open.has(projectKey)) continue;
+      for (const chat of project.chats) rows.push(treeRow(2, `c:${chat.sessionId}`, chatLabel(chat), chat, false));
+    }
+  }
+  const head = el('tr', {}, [
+    el('th', { text: 'Developer / project / chat' }),
+    el('th', { class: 'num', text: 'Tokens recorded' }),
+    el('th', { class: 'num', text: 'Input' }),
+    el('th', { class: 'num', text: 'Output' }),
+    el('th', { class: 'num', text: 'Cache write' }),
+    el('th', { class: 'num', text: 'Cache read' }),
+    el('th', { class: 'num', text: 'Replies' }),
+    el('th', { text: 'Models' }),
+    el('th', { text: 'First activity' }),
+    el('th', { text: 'Last activity' }),
+  ]);
+  const foot = el('tr', {}, [el('td', { class: 'strong', text: 'Total' }), ...tokenCells(report.total)]);
+  const note = cacheNote(report.total.totals);
+  return [
+    filters,
+    section(
+      'Projects',
+      'Tokens recorded in Claude Code, by project folder and chat. Click a row to open it.',
+      el('div', { class: 'table-wrap' }, [
+        el('table', {}, [el('thead', {}, [head]), el('tbody', {}, rows), el('tfoot', {}, [foot])]),
+      ]),
+    ),
+    note ? el('p', { class: 'hint', text: note.text }) : null,
+  ];
+}
+
 // ---------------------------------------------------------------- shell
 
-const PAGES = { live: renderLive, usage: renderUsage, developers: renderDevelopers };
+const PAGES = {
+  live: renderLive,
+  usage: renderUsage,
+  projects: renderProjects,
+  developers: renderDevelopers,
+};
+
+/** Pages a developer's own view does not show. */
+const STAFF_ONLY = new Set(['developers']);
 
 /** Reads the page, and on the usage page its filter, from the hash. */
 function applyHash() {
@@ -1172,14 +1488,19 @@ function applyHash() {
   } else {
     state.page = PAGES[hash] ? hash : 'live';
   }
+  if (auth.role === 'developer' && STAFF_ONLY.has(state.page)) state.page = 'usage';
 }
 
 function render() {
   const app = document.getElementById('app');
   for (const link of document.querySelectorAll('.nav a')) {
+    link.hidden = auth.role === 'developer' && STAFF_ONLY.has(link.dataset.page);
     if (link.dataset.page === state.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  const badge = document.getElementById('role');
+  badge.textContent =
+    auth.role === 'developer' ? `My usage · ${auth.developer ?? ''}` : (auth.role ?? '');
 
   if (state.error) {
     app.replaceChildren(
@@ -1221,12 +1542,9 @@ async function load() {
       `usage=${encodeURIComponent(iso(usageBounds(view, offset)))}`,
       `today=${encodeURIComponent(midnight.toISOString())}`,
     ].join('&');
-    const res = await fetch(api(`/admin/dashboard?${query}`));
-    next = res.ok
-      ? { data: await res.json() }
-      : { error: { title: 'Could not load data', text: `The server responded ${res.status}.` } };
+    next = { data: await getJson(`/admin/dashboard?${query}`) };
   } catch (err) {
-    next = { error: { title: 'Could not reach the server', text: String(err.message ?? err) } };
+    next = { error: { title: 'Could not load data', text: String(err.message ?? err) } };
   }
   if (seq !== loadSeq) return;
   if (next.data) {
@@ -1245,12 +1563,39 @@ window.addEventListener('hashchange', () => {
   applyHash();
   // A different filter needs different columns from the server.
   if (state.page === 'usage' && state.view !== before) load();
+  if (state.page === 'projects') loadProjects();
   render();
 });
-document.getElementById('refresh').addEventListener('click', load);
+document.getElementById('refresh').addEventListener('click', () => {
+  load();
+  if (state.page === 'projects') loadProjects();
+});
+document.getElementById('logout').addEventListener('click', async () => {
+  try {
+    await postJson('/auth/logout');
+  } finally {
+    location.replace('/login');
+  }
+});
 
-applyHash();
-load();
-// Keep a wall-mounted screen current without a reload.
-setInterval(load, 20_000);
-setInterval(updateClock, 10_000);
+async function boot() {
+  try {
+    const me = await getJson('/auth/me');
+    auth.role = me.role;
+    auth.csrf = me.csrfToken;
+    auth.developer = me.developer;
+  } catch {
+    return; // getJson has already sent the browser to the login page
+  }
+  applyHash();
+  load();
+  if (state.page === 'projects') loadProjects();
+  // Keep a wall-mounted screen current without a reload.
+  setInterval(() => {
+    load();
+    if (state.page === 'projects') loadProjects();
+  }, 20_000);
+  setInterval(updateClock, 10_000);
+}
+
+boot();

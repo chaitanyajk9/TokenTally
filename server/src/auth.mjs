@@ -45,27 +45,12 @@ export function secretMatches(provided, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
-/** Parses HTTP Basic credentials, used for the admin dashboard. */
-export function basicCredentials(req) {
-  const header = req.headers.authorization;
-  if (typeof header !== 'string') return null;
-  const match = /^Basic\s+(.+)$/i.exec(header.trim());
-  if (!match) return null;
-  try {
-    const decoded = Buffer.from(match[1], 'base64').toString('utf8');
-    const index = decoded.indexOf(':');
-    if (index === -1) return null;
-    return { user: decoded.slice(0, index), password: decoded.slice(index + 1) };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Minimal fixed-window rate limiter.
  *
  * Applied to registration so an unauthenticated endpoint on the LAN cannot be
- * used to flood the device table.
+ * used to flood the device table, and to failed dashboard logins.
  */
 export class RateLimiter {
   #hits = new Map();
@@ -87,6 +72,13 @@ export class RateLimiter {
     return true;
   }
 
+  /** Whether another hit would still be allowed, without counting one. */
+  peek(key) {
+    const entry = this.#hits.get(key);
+    if (!entry || Date.now() - entry.start > this.windowMs) return true;
+    return entry.count < this.limit;
+  }
+
   /** Drops stale windows so the map cannot grow without bound. */
   prune() {
     const now = Date.now();
@@ -94,4 +86,34 @@ export class RateLimiter {
       if (now - entry.start > this.windowMs) this.#hits.delete(key);
     }
   }
+}
+
+/**
+ * The caller's address. Behind a reverse proxy (TT_TRUST_PROXY=true) it is the
+ * first X-Forwarded-For entry; otherwise the socket peer, because the header
+ * can be forged by anyone who reaches the server directly.
+ */
+export function clientIp(req, trustProxy) {
+  if (trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim() !== '') {
+      return forwarded.split(',')[0].trim();
+    }
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+/** Whether the request reached us (or the proxy in front of us) over HTTPS. */
+export function isHttps(req, trustProxy) {
+  if (req.socket.encrypted) return true;
+  return trustProxy && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https';
+}
+
+/** The origin the browser should be on, e.g. http://192.168.2.5:3000. */
+export function expectedOrigin(req, trustProxy) {
+  const host =
+    (trustProxy && typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim()
+      : req.headers.host) ?? '';
+  return `${isHttps(req, trustProxy) ? 'https' : 'http'}://${host}`;
 }

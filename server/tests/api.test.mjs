@@ -12,25 +12,49 @@ let base;
 let db;
 let config;
 
-function startServer(overrides = {}) {
+const VIEWER_PASSWORD = 'viewer-password-456';
+
+/** Headers of a logged-in admin: cookie, CSRF token and a same-origin Origin. */
+let adminHeader = {};
+
+async function login(password) {
+  const res = await fetch(`${base}/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base },
+    body: JSON.stringify({ password }),
+  });
+  const body = await res.json();
+  const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0];
+  return {
+    status: res.status,
+    body,
+    headers: { cookie, 'x-csrf-token': body.csrfToken ?? '', origin: base },
+  };
+}
+
+async function startServer(overrides = {}) {
   db = openTestDatabase();
   config = {
     port: 0,
     host: '127.0.0.1',
     basePath: '/api',
     adminPassword: ADMIN_PASSWORD,
+    viewerPassword: VIEWER_PASSWORD,
     enrollmentToken: '',
     requireApproval: true,
+    trustProxy: false,
+    updatesDir: '/nonexistent-updates',
     ...overrides,
   };
-  const ctx = { db, config, limiter: new RateLimiter(1000, 60_000) };
+  const ctx = { db, config, limiter: new RateLimiter(1000, 60_000), quiet: true };
   server = createServer(ctx);
-  return new Promise((resolve) => {
+  await new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       base = `http://127.0.0.1:${server.address().port}`;
       resolve();
     });
   });
+  adminHeader = (await login(ADMIN_PASSWORD)).headers;
 }
 
 function stopServer() {
@@ -48,7 +72,7 @@ async function post(path, body, headers = {}) {
 }
 
 async function get(path, headers = {}) {
-  const res = await fetch(`${base}${path}`, { headers });
+  const res = await fetch(`${base}${path}`, { headers, redirect: 'manual' });
   const text = await res.text();
   let parsed = {};
   try {
@@ -59,9 +83,6 @@ async function get(path, headers = {}) {
   return { status: res.status, body: parsed, raw: text };
 }
 
-const adminHeader = {
-  authorization: `Basic ${Buffer.from(`admin:${ADMIN_PASSWORD}`).toString('base64')}`,
-};
 
 function registrationBody(overrides = {}) {
   return {
@@ -384,28 +405,45 @@ describe('admin API protection', () => {
   before(() => startServer());
   after(stopServer);
 
-  test('the dashboard requires authentication', async () => {
+  test('the dashboard sends a visitor without a session to the login page', async () => {
     const res = await get('/');
-    assert.equal(res.status, 401);
+    assert.equal(res.status, 302);
+    const page = await get('/login');
+    assert.equal(page.status, 200);
+    assert.match(page.raw, /Log in/);
   });
 
-  test('admin data requires authentication', async () => {
+  test('admin data requires a session', async () => {
     assert.equal((await get('/admin/data')).status, 401);
     assert.equal((await get('/admin/export')).status, 401);
     assert.equal((await get('/admin/export.csv')).status, 401);
+    assert.equal((await get('/admin/projects')).status, 401);
   });
 
-  test('a wrong admin password is refused', async () => {
-    const res = await get('/admin/data', {
-      authorization: `Basic ${Buffer.from('admin:wrong').toString('base64')}`,
-    });
+  test('a wrong password is refused', async () => {
+    const res = await login('wrong-password-000');
     assert.equal(res.status, 401);
+    assert.equal(res.headers.cookie, '');
   });
 
-  test('the dashboard loads with the right password', async () => {
+  test('the session cookie is HttpOnly and SameSite=Strict, and only its hash is stored', async () => {
+    const res = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: base },
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    const cookie = res.headers.get('set-cookie');
+    assert.match(cookie, /HttpOnly/);
+    assert.match(cookie, /SameSite=Strict/);
+    const token = cookie.split(';')[0].split('=')[1];
+    const stored = db.prepare('SELECT token_hash FROM web_sessions').all().map((r) => r.token_hash);
+    assert.ok(!stored.includes(token), 'the raw token is not in the database');
+  });
+
+  test('the dashboard loads with a session', async () => {
     const res = await get('/', adminHeader);
     assert.equal(res.status, 200);
-    assert.match(res.raw, /ClaudeWatch/);
+    assert.match(res.raw, /TokenTally/);
   });
 
   test('admin data returns the expected shape', async () => {
@@ -427,9 +465,12 @@ describe('admin API protection', () => {
   });
 
   test('health needs no authentication, for monitoring', async () => {
-    const res = await get('/api/health');
-    assert.equal(res.status, 200);
-    assert.equal(res.body.ok, true);
+    for (const path of ['/api/health', '/healthz']) {
+      const res = await get(path);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.ok, true);
+    }
+    assert.equal((await get('/healthz')).body.db, 'ok');
   });
 
   test('static serving cannot escape the public directory', async () => {
@@ -441,6 +482,131 @@ describe('admin API protection', () => {
       );
       assert.ok(!res.raw.includes('DatabaseSync'), 'no source was leaked');
     }
+  });
+
+  test('pages carry a strict content security policy', async () => {
+    const res = await fetch(`${base}/login`);
+    const csp = res.headers.get('content-security-policy');
+    assert.match(csp, /script-src 'self'/);
+    assert.doesNotMatch(csp, /unsafe-inline/);
+  });
+});
+
+describe('roles and CSRF', () => {
+  before(() => startServer({ requireApproval: false }));
+  after(stopServer);
+
+  test('a POST without the CSRF token is refused', async () => {
+    await post('/api/devices/register', registrationBody());
+    const { 'x-csrf-token': _csrf, ...noCsrf } = adminHeader;
+    void _csrf;
+    const res = await post(`/admin/devices/${DEVICE}`, { action: 'approve' }, noCsrf);
+    assert.equal(res.status, 403);
+  });
+
+  test('a POST from another origin is refused even with the token', async () => {
+    const res = await post(
+      `/admin/devices/${DEVICE}`,
+      { action: 'approve' },
+      { ...adminHeader, origin: 'http://evil.example' },
+    );
+    assert.equal(res.status, 403);
+  });
+
+  test('a login from another origin is refused', async () => {
+    const res = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://evil.example' },
+      body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test('the viewer can read but not act', async () => {
+    const viewer = await login(VIEWER_PASSWORD);
+    assert.equal(viewer.body.role, 'viewer');
+    assert.equal((await get('/admin/dashboard', viewer.headers)).status, 200);
+    assert.equal((await get('/admin/projects', viewer.headers)).status, 200);
+    const act = await post(`/admin/devices/${DEVICE}`, { action: 'revoke' }, viewer.headers);
+    assert.equal(act.status, 403);
+    assert.equal(db.prepare('SELECT status FROM devices').get().status, 'approved');
+  });
+
+  test('the admin can act, and the action is audited with actor and target', async () => {
+    const res = await post(`/admin/devices/${DEVICE}`, { action: 'revoke' }, adminHeader);
+    assert.equal(res.status, 200);
+    const row = db.prepare("SELECT * FROM audit WHERE action = 'device.revoke'").get();
+    assert.equal(row.actor, 'admin');
+    assert.equal(row.target, 'dev-pc-1');
+    assert.equal(row.result, 'ok');
+  });
+
+  test('logging out ends the session', async () => {
+    const session = await login(ADMIN_PASSWORD);
+    assert.equal((await post('/auth/logout', {}, session.headers)).status, 200);
+    assert.equal((await get('/admin/dashboard', session.headers)).status, 401);
+  });
+
+  test('repeated wrong passwords are rate limited', async () => {
+    let last;
+    for (let i = 0; i < 7; i += 1) last = await login('wrong-password-000');
+    assert.equal(last.status, 429);
+  });
+});
+
+describe("a developer's own view", () => {
+  before(() => startServer({ requireApproval: false }));
+  after(stopServer);
+
+  test('a one-time link opens a session that sees only that developer', async () => {
+    const { createSelfLink } = await import('../src/web.mjs');
+    const OTHER = '66666666-6666-4666-8666-666666666666';
+    await post('/api/devices/register', registrationBody());
+    await post(
+      '/api/devices/register',
+      registrationBody({ deviceId: OTHER, deviceName: 'bob-pc', developerName: 'Bob', hostname: 'bob-pc' }),
+    );
+    const at = new Date(Date.now() - 3600_000);
+    at.setUTCMinutes(0, 0, 0);
+    for (const [device, session] of [
+      [DEVICE, 'ada-chat'],
+      [OTHER, 'bob-chat'],
+    ]) {
+      db.prepare(
+        `INSERT INTO sessions (session_id, device_id, state, workspace, first_seen_at, updated_at)
+         VALUES (?, ?, 'ended', 'proj', ?, ?)`,
+      ).run(session, device, at.toISOString(), at.toISOString());
+      db.prepare(
+        `INSERT INTO usage_slots (session_id, device_id, start, last_at, input_tokens, output_tokens,
+                                  messages, updated_at) VALUES (?, ?, ?, ?, 10, 20, 1, ?)`,
+      ).run(session, device, at.toISOString(), at.toISOString(), at.toISOString());
+    }
+
+    const token = createSelfLink(db, 'ada lovelace');
+    const res = await fetch(`${base}/auth/self?t=${token}`, { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    const headers = { cookie: res.headers.get('set-cookie').split(';')[0], origin: base };
+
+    const me = await get('/auth/me', headers);
+    assert.equal(me.body.role, 'developer');
+    assert.equal(me.body.developer, 'Ada Lovelace');
+
+    const report = await get('/admin/projects?developer=Bob', headers);
+    assert.deepEqual(
+      report.body.developers.map((d) => d.developer),
+      ['Ada Lovelace'],
+      'asking for someone else still returns only themselves',
+    );
+    const dash = await get('/admin/dashboard', headers);
+    assert.deepEqual(
+      dash.body.devices.map((d) => d.deviceName),
+      ['dev-pc-1'],
+    );
+    assert.equal((await get('/admin/data', headers)).status, 403);
+    assert.equal((await post(`/admin/devices/${OTHER}`, { action: 'revoke' }, headers)).status, 403);
+
+    const reuse = await fetch(`${base}/auth/self?t=${token}`, { redirect: 'manual' });
+    assert.match(reuse.headers.get('location'), /expired/, 'a link works once');
   });
 });
 

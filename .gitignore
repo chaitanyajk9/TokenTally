@@ -21,3 +21,6 @@ server/data/
 *.p12
 *.pfx
 agent/src-tauri/gen/
+
+# test fixtures are small, generated databases
+!server/tests/fixtures/*.db

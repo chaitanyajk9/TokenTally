@@ -1,4 +1,5 @@
 import { addTotals, emptyTotals, grandTotal, sumMetric } from './metrics.mjs';
+import { modelNames } from './models.mjs';
 
 /**
  * Read models for the dashboard.
@@ -354,7 +355,7 @@ export function liveSessions(db, now = Date.now(), todayStart = localMidnight(no
       thinkingTokens: row.thinking_tokens,
     });
     entry.messages += row.messages ?? 0;
-    for (const model of parseModels(row.models)) {
+    for (const model of modelNames(row.models)) {
       if (!entry.models.includes(model)) entry.models.push(model);
     }
   }
@@ -435,16 +436,7 @@ export const UNKNOWN_MODEL = 'unknown';
  * which Claude Code uses for replies that cost nothing, are ignored.
  */
 export function rowModel(modelsJson) {
-  let models = [];
-  try {
-    const parsed = JSON.parse(modelsJson ?? '[]');
-    if (Array.isArray(parsed)) models = parsed;
-  } catch {
-    models = [];
-  }
-  const real = [
-    ...new Set(models.filter((m) => typeof m === 'string' && m.length > 0 && !m.startsWith('<'))),
-  ];
+  const real = modelNames(modelsJson);
   if (real.length === 1) return real[0];
   return real.length === 0 ? UNKNOWN_MODEL : MIXED_MODELS;
 }
@@ -457,20 +449,26 @@ function modelList(map) {
     .sort((a, b) => b.tokens - a.tokens);
 }
 
-export function periodUsage(db, bounds) {
+/**
+ * `developer` (a name, any case) limits the figures to one developer; the
+ * developer's own view uses it so no one else's usage is ever sent.
+ */
+export function periodUsage(db, bounds, { developer = null } = {}) {
   const from = bounds[0];
   const to = bounds[bounds.length - 1];
   const edges = bounds.map((b) => Date.parse(b));
   const dayCount = bounds.length - 1;
 
+  const onlyOne = developer !== null;
   const rows = db
     .prepare(
       `SELECT l.*, d.developer_name, d.device_name
          FROM usage_rows l
          LEFT JOIN devices d ON d.device_id = l.device_id
-        WHERE l.at >= ? AND l.at < ?`,
+        WHERE l.at >= ? AND l.at < ?
+          ${onlyOne ? "AND lower(trim(COALESCE(d.developer_name, ''))) = ?" : ''}`,
     )
-    .all(from, to);
+    .all(from, to, ...(onlyOne ? [String(developer).trim().toLowerCase()] : []));
 
   const blankDays = () =>
     Array.from({ length: dayCount }, () => ({ totals: emptyTotals(), messages: 0 }));

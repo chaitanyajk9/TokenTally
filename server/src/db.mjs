@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS audit (
 
 let database;
 
-export function openDatabase(file = process.env.CLAUDEWATCH_DB ?? './data/claudewatch.db') {
+export function openDatabase(file = process.env.TT_DB ?? './data/tokentally.db') {
   if (database) return database;
   if (file !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
@@ -215,7 +215,107 @@ function migrate(db) {
          WHERE session_id NOT IN (SELECT session_id FROM usage_slots);
       PRAGMA user_version = 3;`);
   }
+  // Version 4 (TokenTally): the desktop agent, PC health, admin controls,
+  // dashboard logins and a richer audit log.
+  if (version < 4) {
+    db.exec('BEGIN');
+    try {
+      // A database from an early predecessor build can lack base tables.
+      db.exec(SCHEMA);
+      addColumns(db, 'devices', {
+        client_kind: "TEXT NOT NULL DEFAULT 'extension'",
+        agent_version: 'TEXT',
+        hook_status: 'TEXT',
+        hook_status_at: 'TEXT',
+        logged_in: 'INTEGER',
+        last_collected_at: 'TEXT',
+        dropped_events: 'INTEGER',
+        paused_reported: 'INTEGER',
+      });
+      addColumns(db, 'audit', { target: 'TEXT', result: 'TEXT' });
+      db.exec(V4_DDL);
+      indexIfPossible(db, 'idx_devices_token', 'devices', 'token_hash');
+      indexIfPossible(db, 'idx_slots_session', 'usage_slots', 'session_id');
+      indexIfPossible(db, 'idx_sessions_workspace', 'sessions', 'workspace');
+      db.exec('PRAGMA user_version = 4');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
 }
+
+/** Adds the columns a table lacks, so a migration can be re-run safely. */
+function addColumns(db, table, columns) {
+  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, type] of Object.entries(columns)) {
+    if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+}
+
+/** Creates an index unless the table lacks the column (a hand-made old database). */
+function indexIfPossible(db, name, table, column) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (columns.includes(column)) {
+    db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${table} (${column})`);
+  }
+}
+
+const V4_DDL = `
+-- Pause applies to a developer, so to every PC they use. The key is the
+-- developer name trimmed and lower-cased, the same way the dashboard groups.
+CREATE TABLE IF NOT EXISTS developer_policy (
+  developer_key   TEXT PRIMARY KEY,
+  developer_name  TEXT NOT NULL,
+  paused          INTEGER NOT NULL DEFAULT 0,
+  message         TEXT NOT NULL DEFAULT '',
+  updated_at      TEXT NOT NULL,
+  updated_by      TEXT NOT NULL
+);
+
+-- One-shot instructions for a PC (log out). Each runs at most once.
+CREATE TABLE IF NOT EXISTS device_commands (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_id     TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  created_at    TEXT NOT NULL,
+  created_by    TEXT NOT NULL,
+  delivered_at  TEXT,
+  completed_at  TEXT,
+  ok            INTEGER,
+  detail        TEXT,
+  audit_id      INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_commands_device ON device_commands (device_id, completed_at);
+
+-- Dashboard logins. Only a SHA-256 of the cookie value is stored.
+CREATE TABLE IF NOT EXISTS web_sessions (
+  token_hash     TEXT PRIMARY KEY,
+  role           TEXT NOT NULL,
+  csrf_token     TEXT NOT NULL,
+  developer_key  TEXT,
+  created_at     TEXT NOT NULL,
+  expires_at     TEXT NOT NULL,
+  last_seen_at   TEXT NOT NULL
+);
+
+-- One-time links that open a developer's own view from the tray.
+CREATE TABLE IF NOT EXISTS self_links (
+  token_hash     TEXT PRIMARY KEY,
+  developer_key  TEXT NOT NULL,
+  expires_at     TEXT NOT NULL
+);`;
+
+/** Brings any database up to the current schema (also used by the importer). */
+export function initialise(db) {
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(SCHEMA);
+  migrate(db);
+  return db;
+}
+
+export const SCHEMA_VERSION = 4;
 
 /** Test helper: a throwaway in-memory database. */
 export function openTestDatabase() {
@@ -235,12 +335,28 @@ export function closeDatabase() {
   }
 }
 
-export function audit(db, actor, action, deviceId = null, detail = '') {
-  db.prepare('INSERT INTO audit (at, actor, action, device_id, detail) VALUES (?, ?, ?, ?, ?)').run(
-    new Date().toISOString(),
-    actor,
-    action,
-    deviceId,
-    detail,
-  );
+/**
+ * Records an action in the audit log and returns its row id.
+ * `target` names what was acted on (a PC or developer), `result` is
+ * ok | failed | pending (a command the PC has not answered yet).
+ */
+export function audit(
+  db,
+  actor,
+  action,
+  deviceId = null,
+  detail = '',
+  { target = null, result = 'ok' } = {},
+) {
+  const row = db
+    .prepare(
+      'INSERT INTO audit (at, actor, action, device_id, detail, target, result) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(new Date().toISOString(), actor, action, deviceId, String(detail ?? ''), target, result);
+  return Number(row.lastInsertRowid);
+}
+
+/** The key developer-level settings are stored under. */
+export function developerKey(name) {
+  return String(name ?? '').trim().toLowerCase();
 }

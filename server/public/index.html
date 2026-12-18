@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ClaudeWatch</title>
+    <title>TokenTally</title>
     <link rel="stylesheet" href="/styles.css" />
     <link
       rel="icon"
@@ -14,16 +14,19 @@
     <header class="topbar">
       <div class="brand">
         <span class="logo" aria-hidden="true"></span>
-        <span class="brand-name">ClaudeWatch</span>
+        <span class="brand-name">TokenTally</span>
       </div>
       <nav class="nav" aria-label="Pages">
         <a href="#live" data-page="live">Live</a>
         <a href="#week" data-page="usage">Usage</a>
+        <a href="#projects" data-page="projects">Projects</a>
         <a href="#developers" data-page="developers">Developers</a>
       </nav>
       <div class="spacer"></div>
       <span class="updated" id="updated" aria-live="polite"></span>
+      <span class="role-badge" id="role"></span>
       <button id="refresh" class="btn secondary" type="button">Refresh</button>
+      <button id="logout" class="btn secondary" type="button">Log out</button>
     </header>
 
     <main id="app">
@@ -31,7 +34,7 @@
     </main>
 
     <footer class="footer">
-      Tokens observed in Claude Code on each PC. They are not the shared plan's remaining allowance.
+      Tokens recorded from Claude Code on each PC. They are not the plan's usage limit or remaining allowance.
       A dash means Claude Code did not report a figure; it is not zero. Most tokens are cache reads:
       Claude re-reads the whole chat for each reply, so long chats count many tokens per reply.
     </footer>

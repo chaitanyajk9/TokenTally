@@ -1,17 +1,18 @@
 {
-  "name": "claudewatch-server",
+  "name": "tokentally-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Central LAN collector and dashboard for ClaudeWatch device reports.",
+  "description": "TokenTally server: collects Claude Code usage metadata from PCs and serves the dashboard.",
   "type": "module",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.13"
   },
   "main": "src/index.mjs",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/index.mjs",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/index.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\"",
+    "import": "node --disable-warning=ExperimentalWarning scripts/import.mjs",
     "init-db": "node --disable-warning=ExperimentalWarning -e \"import('./src/db.mjs').then(m=>{m.openDatabase();console.log('Database initialised.')})\""
   },
   "dependencies": {}

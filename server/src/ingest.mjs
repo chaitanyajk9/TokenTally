@@ -1,7 +1,9 @@
 import { addMetric, normaliseTotals } from './metrics.mjs';
+import { modelNames, storableModels } from './models.mjs';
 
 /**
- * Applies ClaudeWatch events to the database.
+ * Applies device events to the database: the desktop agent's and, during
+ * rollout, the predecessor VS Code extension's.
  *
  * ## The double-counting trap, and how it is avoided
  *
@@ -114,9 +116,59 @@ function eventTime(createdAt, now) {
   return new Date(at).toISOString();
 }
 
+/**
+ * ## One session, one reporter
+ *
+ * During rollout a PC can run both the old extension and the agent, and both
+ * read the same transcript. Each session therefore has one owner device
+ * (`sessions.device_id`), and slots are keyed by session and time regardless
+ * of device, so two reporters can never add up in one slot. When the agent
+ * reports a session an extension on the SAME PC (same hostname) owns, the
+ * agent takes it over and the extension's slots for it are dropped: the
+ * agent reads every transcript from the start the first time, so its report
+ * is complete (and also includes subagent usage the extension never saw).
+ * From then on the extension's events for that session are acknowledged and
+ * ignored. A different PC can never write into a session it does not own.
+ */
+function deviceRow(db, deviceId) {
+  return db.prepare('SELECT device_id, client_kind, hostname FROM devices WHERE device_id = ?').get(deviceId);
+}
+
+function samePc(a, b) {
+  const ha = (a?.hostname ?? '').trim().toLowerCase();
+  const hb = (b?.hostname ?? '').trim().toLowerCase();
+  return ha !== '' && ha === hb;
+}
+
+/**
+ * Who may write to an existing session: 'own' (the owner), 'ignore' (an
+ * extension writing to a session an agent has taken over), 'takeover' (an
+ * agent claiming an extension's session on the same PC) or 'reject'.
+ */
+function ownership(db, deviceId, session) {
+  if (!session || session.device_id === deviceId) return 'own';
+  const me = deviceRow(db, deviceId);
+  const owner = deviceRow(db, session.device_id);
+  const meAgent = me?.client_kind === 'agent';
+  const ownerAgent = owner?.client_kind === 'agent';
+  if (!meAgent && ownerAgent) return 'ignore';
+  if (meAgent && !ownerAgent && (!owner || samePc(me, owner))) return 'takeover';
+  return 'reject';
+}
+
+/** Legacy handlers: an extension's report for an agent-owned session is a no-op. */
+function legacyGate(db, deviceId, sessionId) {
+  const session = db.prepare('SELECT device_id FROM sessions WHERE session_id = ?').get(sessionId);
+  const verdict = ownership(db, deviceId, session);
+  if (verdict === 'ignore') return APPLIED;
+  return null;
+}
+
 function applySessionStart(db, deviceId, payload, now) {
   const sessionId = str(payload.sessionId, 200);
   if (!sessionId) return REJECTED;
+  const gated = legacyGate(db, deviceId, sessionId);
+  if (gated) return gated;
 
   const session = ensureSession(db, deviceId, sessionId, now);
 
@@ -155,6 +207,8 @@ function applySessionStart(db, deviceId, payload, now) {
 function applyUsageDelta(db, deviceId, payload, now, at) {
   const sessionId = str(payload.sessionId, 200);
   if (!sessionId) return REJECTED;
+  const gated = legacyGate(db, deviceId, sessionId);
+  if (gated) return gated;
 
   const session = ensureSession(db, deviceId, sessionId, now);
 
@@ -210,6 +264,8 @@ function applyUsageDelta(db, deviceId, payload, now, at) {
 function applySessionEnd(db, deviceId, payload, now, at) {
   const sessionId = str(payload.sessionId, 200);
   if (!sessionId) return REJECTED;
+  const gated = legacyGate(db, deviceId, sessionId);
+  if (gated) return gated;
 
   const session = ensureSession(db, deviceId, sessionId, now);
   const totals = normaliseTotals(payload.totals);
@@ -281,6 +337,18 @@ function applySessionEnd(db, deviceId, payload, now, at) {
 }
 
 const MAX_SLOTS_PER_EVENT = 500;
+/** No 15-minute slot holds more than this many tokens of one type. */
+const MAX_SLOT_TOKENS = 1e9;
+
+/** A slot's totals, or null when any value is negative, fractional or absurd. */
+function boundedTotals(raw) {
+  const totals = normaliseTotals(raw);
+  for (const value of Object.values(totals)) {
+    if (value === null) continue;
+    if (!Number.isInteger(value) || value < 0 || value > MAX_SLOT_TOKENS) return null;
+  }
+  return totals;
+}
 
 const SLOT_UPSERT = `INSERT INTO usage_slots
   (session_id, device_id, start, last_at, input_tokens, output_tokens, cache_creation_tokens,
@@ -317,8 +385,18 @@ function applyUsageSlots(db, deviceId, payload, now) {
   if (!sessionId || !slots || slots.length > MAX_SLOTS_PER_EVENT) return REJECTED;
 
   let session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId);
-  // A session belongs to the PC that first reported it.
-  if (session && session.device_id !== deviceId) return REJECTED;
+  // A session belongs to the PC that first reported it (see "One session,
+  // one reporter" above).
+  const verdict = ownership(db, deviceId, session);
+  if (verdict === 'reject') return REJECTED;
+  if (verdict === 'ignore') return APPLIED;
+  if (verdict === 'takeover') {
+    db.prepare('DELETE FROM usage_slots WHERE session_id = ?').run(sessionId);
+    db.prepare('UPDATE sessions SET device_id = ? WHERE session_id = ?').run(deviceId, sessionId);
+    session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId);
+  }
+  // The agent names the project folder `project`; the extension `workspace`.
+  const project = str(payload.project, 200) ?? str(payload.workspace, 200);
 
   const firstAt = pastInstant(payload.firstAt, now);
   const lastAt = pastInstant(payload.lastAt, now);
@@ -333,7 +411,7 @@ function applyUsageSlots(db, deviceId, payload, now) {
       deviceId,
       firstAt,
       lastAt,
-      str(payload.workspace, 200),
+      project,
       str(payload.gitBranch, 200),
       now,
       now,
@@ -350,7 +428,7 @@ function applyUsageSlots(db, deviceId, payload, now) {
       firstAt,
       firstAt,
       firstAt,
-      str(payload.workspace, 200),
+      project,
       str(payload.gitBranch, 200),
       sessionId,
     );
@@ -361,8 +439,11 @@ function applyUsageSlots(db, deviceId, payload, now) {
     if (!slot || typeof slot !== 'object') continue;
     const start = pastInstant(slot.start, now);
     if (!start) continue;
-    const totals = normaliseTotals(slot.totals);
-    const models = mergeModels('[]', slot.models);
+    // Slots sit on 15-minute boundaries; anything else is not from a collector.
+    if (Date.parse(start) % (15 * 60_000) !== 0) continue;
+    const totals = boundedTotals(slot.totals);
+    if (!totals) continue;
+    const models = storableModels(slot.models);
     upsert.run(
       sessionId,
       deviceId,
@@ -373,8 +454,8 @@ function applyUsageSlots(db, deviceId, payload, now) {
       totals.cacheCreationInputTokens,
       totals.cacheReadInputTokens,
       totals.thinkingTokens,
-      Math.max(0, int(slot.messages) ?? 0),
-      models === '[]' ? null : models,
+      Math.min(1e6, Math.max(0, int(slot.messages) ?? 0)),
+      models,
       now,
     );
   }
@@ -391,11 +472,7 @@ function applyUsageSlots(db, deviceId, payload, now) {
   for (const row of db
     .prepare('SELECT models FROM usage_slots WHERE session_id = ? AND models IS NOT NULL')
     .all(sessionId)) {
-    try {
-      models = mergeModels(models, JSON.parse(row.models));
-    } catch {
-      // A malformed row adds nothing.
-    }
+    models = mergeModels(models, modelNames(row.models));
   }
   db.prepare(
     `UPDATE sessions
@@ -407,7 +484,46 @@ function applyUsageSlots(db, deviceId, payload, now) {
   return APPLIED;
 }
 
+/**
+ * Whether a chat is being worked in right now, from the agent: `working` on
+ * the first new reply after a quiet spell, `idle` after 10 minutes without
+ * one, `ended` after an hour. Only the state changes; token figures are never
+ * touched here, so this can neither add nor erase usage.
+ */
+function applySessionActivity(db, deviceId, payload, now) {
+  const sessionId = str(payload.sessionId, 200);
+  const state = { working: 'active', idle: 'idle', ended: 'ended' }[payload.state];
+  if (!sessionId || !state) return REJECTED;
+  const at = pastInstant(payload.at, now) ?? now;
+  let session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId);
+  const verdict = ownership(db, deviceId, session);
+  if (verdict === 'reject') return REJECTED;
+  if (verdict === 'ignore') return APPLIED;
+  if (verdict === 'takeover') {
+    db.prepare('UPDATE sessions SET device_id = ? WHERE session_id = ?').run(deviceId, sessionId);
+  }
+  if (!session) {
+    db.prepare(
+      `INSERT INTO sessions (session_id, device_id, state, started_at, first_seen_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(sessionId, deviceId, state, at, now, at);
+    return APPLIED;
+  }
+  // An older report arriving late must not undo a newer state.
+  if (session.updated_at && session.updated_at > at && state !== 'active') return APPLIED;
+  db.prepare(
+    `UPDATE sessions
+        SET state = ?, updated_at = ?,
+            ended_at = CASE WHEN ? = 'ended' THEN ? ELSE NULL END,
+            end_reason = CASE WHEN ? = 'ended' THEN 'quiet' ELSE NULL END
+      WHERE session_id = ?`,
+  ).run(state, at, state, at, state, sessionId);
+  session = null;
+  return APPLIED;
+}
+
 const HANDLERS = {
+  'session.activity': applySessionActivity,
   'session.start': applySessionStart,
   'session.update': applyUsageDelta,
   'usage.delta': applyUsageDelta,
