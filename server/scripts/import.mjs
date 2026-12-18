@@ -3,12 +3,20 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { initialise, SCHEMA_VERSION } from '../src/db.mjs';
+import { serverDatabase } from './dbpath.mjs';
+import { mergeDatabase, parseRenames, printMergeReport } from './merge.mjs';
 
 /**
  * Imports a database from the predecessor server.
  *
- *   npm run import -- /path/to/claudewatch.db            (target: $TT_DB or ./data/tokentally.db)
+ *   npm run import -- /path/to/claudewatch.db            (target: $TT_DB, TT_DB in server.env, or ./data/tokentally.db)
  *   npm run import -- /path/to/claudewatch.db --to /var/lib/tokentally/tokentally.db
+ *
+ * Into a server already in use, add --merge (see merge.mjs), best with
+ * --dry-run first:
+ *
+ *   npm run import -- /path/to/claudewatch.db --merge --dry-run
+ *   npm run import -- /path/to/claudewatch.db --merge --rename "Chaitanya=Chaitanya Kulkarni"
  *
  * The source is opened read-only and copied with VACUUM INTO, which gives a
  * consistent copy even while the old server is still running. The copy is then
@@ -52,8 +60,8 @@ export function importDatabase(source, target) {
       existing.close();
       if (pcs > 0) {
         throw new Error(
-          `${to} already holds ${pcs} PC(s). Import only into a new or empty database ` +
-            '(stop the server, move the file away, then import).',
+          `${to} already holds ${pcs} PC(s). To add the ClaudeWatch history to a server ` +
+            'already in use, add --merge (try --merge --dry-run first).',
         );
       }
       for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${to}${suffix}`, { force: true });
@@ -99,28 +107,49 @@ function isMainModule(url) {
   return [process.argv[1], process.env.pm_exec_path].some((file) => file && same(file));
 }
 
+/** The values after every `--name` flag. */
+function flagValues(args, name) {
+  return args.flatMap((a, i) => (a === name && args[i + 1] !== undefined ? [args[i + 1]] : []));
+}
+
 if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
-  const toIndex = args.indexOf('--to');
-  const target =
-    toIndex >= 0 ? args[toIndex + 1] : (process.env.TT_DB ?? './data/tokentally.db');
-  const positional = args.filter((a, i) => !a.startsWith('--') && (toIndex < 0 || i !== toIndex + 1));
+  const withValue = new Set(['--to', '--rename']);
+  const target = flagValues(args, '--to')[0] ?? serverDatabase();
+  const positional = args.filter((a, i) => !a.startsWith('--') && !withValue.has(args[i - 1]));
   const source = positional[0];
-  if (!source || !target) {
-    process.stderr.write('Usage: npm run import -- /path/to/claudewatch.db [--to /path/to/tokentally.db]\n');
-    process.exit(2);
-  }
-  try {
-    const result = importDatabase(source, target);
-    process.stdout.write(
+  if (!source) {
+    process.stderr.write(
       [
-        `Imported ${result.source}`,
-        `      into ${result.target}`,
-        `Schema version ${result.fromVersion} -> ${result.toVersion}`,
-        ...Object.entries(result.counts).map(([t, n]) => `  ${t.padEnd(13)} ${n}`),
+        'Usage:',
+        '  npm run import -- /path/to/claudewatch.db                 into a new, empty database',
+        '  npm run import -- /path/to/claudewatch.db --merge --dry-run   preview adding history to this server',
+        '  npm run import -- /path/to/claudewatch.db --merge [--rename "Old name=New name" ...]',
+        'Options: --to /path/to/target.db',
         '',
       ].join('\n'),
     );
+    process.exit(2);
+  }
+  try {
+    if (args.includes('--merge')) {
+      const report = mergeDatabase(source, target, {
+        renames: parseRenames(flagValues(args, '--rename')),
+        dryRun: args.includes('--dry-run'),
+      });
+      printMergeReport(report);
+    } else {
+      const result = importDatabase(source, target);
+      process.stdout.write(
+        [
+          `Imported ${result.source}`,
+          `      into ${result.target}`,
+          `Schema version ${result.fromVersion} -> ${result.toVersion}`,
+          ...Object.entries(result.counts).map(([t, n]) => `  ${t.padEnd(13)} ${n}`),
+          '',
+        ].join('\n'),
+      );
+    }
   } catch (err) {
     process.stderr.write(`Import failed: ${err.message}\n`);
     process.exit(1);

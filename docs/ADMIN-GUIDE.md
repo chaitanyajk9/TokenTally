@@ -261,6 +261,11 @@ the TokenTally server, so you can switch one PC at a time.
    extension PC entries stop reporting and become silent. Block them once the agent is
    reporting, so they stop being flagged.
 
+**Old history missing after installing the agent?** Claude Code keeps a chat's transcript for 30
+days, so an agent installed on a PC that had ClaudeWatch only finds the last month. If the server
+was not moved with the plain import, add the older months with the merge (see
+[DEPLOY-SERVER.md](DEPLOY-SERVER.md#adding-the-old-history-to-a-server-already-in-use)).
+
 ---
 
 ## The audit log

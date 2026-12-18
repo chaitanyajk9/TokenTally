@@ -497,6 +497,17 @@ the dashboard password hashes and the session key.
   4. Prints the counts.
 
   The source file is opened read-only and never modified.
+- The **merge** (`npm run import -- /path/to/claudewatch.db --merge [--dry-run] [--rename "A=B"]`,
+  `scripts/merge.mjs`) adds an old history to a database already in use:
+  1. Copies and migrates the source as above, into a temporary folder.
+  2. Maps each source device to a target device with the same PC name and developer key, or adds
+     it as a new device. Developer names take the target's spelling; `--rename` joins names
+     typed differently. A device added by an earlier run whose developer is renamed later is
+     folded into the matching device.
+  3. Adds each session the target does not have, with its `usage_slots` and `usage_ledger` rows.
+     Sessions the target has are left alone. `workspace` and `git_branch` are not copied.
+  4. Saves a copy of the target (`<db>.before-merge-<time>`) and writes everything in one
+     transaction, with an `import.merge` audit entry. `--dry-run` stops before step 4.
 
 ---
 

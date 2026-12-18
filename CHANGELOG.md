@@ -2,6 +2,19 @@
 
 All notable changes are listed here. Versions follow semantic versioning.
 
+## 0.1.4 (2026-12-18)
+
+- `npm run import -- claudewatch.db --merge` adds the usage history from the
+  ClaudeWatch server to a server already in use. Claude Code deletes a chat's
+  transcript 30 days after it was last used, so the agent only finds the last
+  month; the merge brings back the months before. It adds only chats this
+  server has never seen, joins each old PC to the agent's PC with the same
+  name and developer, saves a copy of the database first, and is safe to run
+  again. `--dry-run` shows what it would do, and `--rename "Old=New"` joins a
+  developer name typed differently in the two systems.
+- `npm run reset-password` and `npm run import` find the database from
+  `TT_DB` in `server.env`, as the server does.
+
 ## 0.1.3 (2026-12-18)
 
 - Dashboard passwords are set on the dashboard. A new server shows a "Set

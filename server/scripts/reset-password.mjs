@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { audit, initialise } from '../src/db.mjs';
 import { removePassword, setupNeeded } from '../src/passwords.mjs';
+import { serverDatabase } from './dbpath.mjs';
 
 /**
  * For a forgotten admin password. Run on the server:
@@ -17,24 +18,9 @@ import { removePassword, setupNeeded } from '../src/passwords.mjs';
  * for appears in the server's log (pm2 logs tokentally).
  */
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-
-/** TT_DB from the environment, else from server.env next to package.json. */
 function databasePath(args) {
   const flag = args.indexOf('--db');
-  if (flag !== -1 && args[flag + 1]) return path.resolve(args[flag + 1]);
-  const root = path.join(HERE, '..');
-  let db = process.env.TT_DB;
-  const envFile = path.join(root, 'server.env');
-  if (!db && fs.existsSync(envFile)) {
-    const line = fs
-      .readFileSync(envFile, 'utf8')
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find((l) => l.startsWith('TT_DB='));
-    if (line) db = line.slice('TT_DB='.length).trim().replace(/^(['"])(.*)\1$/, '$2');
-  }
-  return path.resolve(root, db || './data/tokentally.db');
+  return flag !== -1 && args[flag + 1] ? path.resolve(args[flag + 1]) : serverDatabase();
 }
 
 export function resetAdminPassword(file) {

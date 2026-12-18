@@ -15,6 +15,7 @@ Pick **one** of the ways below. Ubuntu with systemd is the recommended way.
 - [Backup and restore](#backup-and-restore)
 - [Upgrading](#upgrading)
 - [Importing the old ClaudeWatch database](#importing-the-old-claudewatch-database)
+  - [Adding the old history to a server already in use](#adding-the-old-history-to-a-server-already-in-use)
 - [Optional: HTTPS with Caddy or nginx](#optional-https-with-caddy-or-nginx)
 
 ---
@@ -468,6 +469,49 @@ The import prints how many rows it copied from each table.
 3. Stop the old ClaudeWatch server, and start TokenTally on **the same address and port**, so the
    extensions keep reaching it.
 4. Open the dashboard and check the Usage page matches the old one.
+
+### Adding the old history to a server already in use
+
+If the agents already report to this server, the plain import refuses, because the server holds
+PCs. Use `--merge` instead. It adds only the chats this server has never seen, so the months
+recorded before the agents were installed appear, and nothing is counted twice.
+
+Why it is needed: Claude Code deletes a chat's transcript 30 days after it was last used, so a
+newly installed agent can only read the last month or so. The ClaudeWatch extension recorded each
+reply as it happened, so its database still has the older months.
+
+1. Find the ClaudeWatch database. By default it is `data/claudewatch.db` in the ClaudeWatch
+   server's folder (or the path in its `CLAUDEWATCH_DB` setting). If unsure:
+   `find ~ -name claudewatch.db 2>/dev/null`.
+2. See what would happen. Nothing is written:
+
+```bash
+cd ~/tokentally-server
+npm run import -- /path/to/claudewatch.db --merge --dry-run
+```
+
+3. Read the report. It lists the chats it would add, the PCs it matched to PCs already here, and
+   the PCs it would add. A ClaudeWatch PC is the same as one here when both the PC name and the
+   developer name match (case is ignored). If someone typed their name differently in the two
+   systems, the report suggests a `--rename`, for example `--rename "Chaitanya=Chaitanya Kulkarni"`.
+   Add one `--rename` for each such person and run the dry run again until it looks right.
+4. Stop the server for a moment, run the merge, and start it again:
+
+```bash
+pm2 stop tokentally
+npm run import -- /path/to/claudewatch.db --merge --rename "Old name=Name here"
+pm2 start tokentally
+```
+
+The merge saves a copy of the database next to it first (`tokentally.db.before-merge-<time>`).
+To undo the merge, stop the server and put that copy back. The ClaudeWatch database is only read.
+
+Running the merge again is safe. It adds nothing twice. Chats that a later run adds under a
+`--rename` are moved to the right person and PC.
+
+What is copied: each chat with its usage by 15-minute slot and by day, its developer and PC.
+Project folders and git branches are not copied. A chat this server already has is left as it
+is, because the agent read its whole transcript, helper agents included.
 
 ---
 
