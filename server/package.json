@@ -1,6 +1,6 @@
 {
   "name": "claudewatch-app-server",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "ClaudeWatch server: collects Claude Code usage metadata from PCs and serves the dashboard.",
   "type": "module",
