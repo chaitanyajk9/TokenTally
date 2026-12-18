@@ -1,6 +1,6 @@
-# TokenTally
+# ClaudeWatch
 
-TokenTally shows a small company how its developers use **Claude Code**.
+ClaudeWatch shows a small company how its developers use **Claude Code**.
 The dashboard shows:
 
 - tokens recorded per developer, PC, chat and model
@@ -24,11 +24,11 @@ limit or what is left of it.
 ```
  Each developer's PC                                   One office server
 ┌──────────────────────────────────────────┐        ┌──────────────────────────┐
-│ Claude Code                               │        │ TokenTally server        │
+│ Claude Code                               │        │ ClaudeWatch server        │
 │   writes transcripts ──────┐              │        │ (Node.js, one SQLite DB) │
 │   runs the pause hook ◄─┐  │              │  HTTP  │                          │
 │                         │  ▼              │ ─────► │  /api/v1  device API     │
-│ TokenTally agent (background, no window)  │ ◄───── │  /        dashboard      │
+│ ClaudeWatch agent (background, no window)  │ ◄───── │  /        dashboard      │
 │   reads usage numbers only from           │ policy │  /updates agent updates  │
 │   the transcripts, queues them on disk,   │        └────────────┬─────────────┘
 │   sends them; keeps policy.json for the   │                     │

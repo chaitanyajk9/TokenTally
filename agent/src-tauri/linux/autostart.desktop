@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=TokenTally
+Name=ClaudeWatch
 Comment=Records Claude Code usage metadata for your team
 Exec=/usr/bin/tokentally-agent --minimized
 Icon=tokentally-agent

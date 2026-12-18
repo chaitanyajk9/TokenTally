@@ -100,7 +100,7 @@ function lastUseAfter(db, deviceId, afterIso) {
  *   not-applied  the agent reported since the pause, and is not paused
  *   waiting      the pause is new; the agent has not reported since
  *   offline      the agent has not reported since the pause (PC off, or the agent is not running)
- *   extension    the old extension cannot pause
+ *   extension    the old VS Code extension cannot pause
  * null when the developer is not paused, or the PC is blocked.
  */
 function pauseStateOf(db, d, policy, now, agent, online) {
@@ -142,7 +142,7 @@ export function pcHealth(db, now = new Date()) {
       if (agent && d.hook_status === 'repaired') warnings.push('Pause hook was removed and put back');
       if ((d.dropped_events ?? 0) > 0) problems.push(`${d.dropped_events} events lost (queue full)`);
       if ((d.queued_events ?? 0) > BACKLOG_LIMIT) problems.push(`${d.queued_events} events waiting to be sent`);
-      if (pause.state === 'extension') problems.push('Paused, but this PC runs the old extension, which cannot pause');
+      if (pause.state === 'extension') problems.push('Paused, but this PC runs the old VS Code extension, which cannot pause');
       if (pause.state === 'used') {
         problems.push('Paused, but Claude Code was still used on this PC after the pause');
       }
@@ -271,7 +271,7 @@ export async function handleDeveloperPolicy(ctx, req, res, session) {
  */
 export function requestLogout(db, device, actor) {
   if (device.client_kind !== 'agent') {
-    return { status: 409, error: 'This PC runs the old extension, which cannot log Claude Code out.' };
+    return { status: 409, error: 'This PC runs the old VS Code extension, which cannot log Claude Code out.' };
   }
   if (device.status !== 'approved') {
     return { status: 409, error: `This PC is ${device.status}; it would not receive the request.` };

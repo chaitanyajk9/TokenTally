@@ -4,7 +4,7 @@ const error = document.getElementById('error');
 
 if (new URLSearchParams(location.search).has('expired')) {
   document.getElementById('hint').textContent =
-    'That link has expired or was already used. Open the dashboard again from the TokenTally tray icon, or log in with a password.';
+    'That link has expired or was already used. Open the dashboard again from the ClaudeWatch tray icon, or log in with a password.';
 }
 
 form.addEventListener('submit', async (event) => {

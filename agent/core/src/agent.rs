@@ -505,7 +505,7 @@ impl SelfLinker {
             .self_link(&token, &self.device_id)
             .map_err(|err| match err {
                 e if e.unauthorized() => "The server has not approved this PC yet.".to_string(),
-                ApiError::Network(_) => "Can't reach the TokenTally server.".to_string(),
+                ApiError::Network(_) => "Can't reach the ClaudeWatch server.".to_string(),
                 e => format!("The server could not make a link: {e}"),
             })
     }

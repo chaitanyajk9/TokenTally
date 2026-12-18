@@ -67,7 +67,7 @@ pub fn decide(
         }
         Some(_) => Decision::Allow,
         None if fail_closed => Decision::Block(
-            "TokenTally has not heard from your company's server recently, so Claude Code is \
+            "ClaudeWatch has not heard from your company's server recently, so Claude Code is \
              blocked on this PC. Check the network or ask your manager."
                 .to_string(),
         ),
@@ -77,7 +77,7 @@ pub fn decide(
 
 /// `tokentally-agent hook user-prompt-submit`: exit 0 allows, exit 2 blocks.
 ///
-/// It never reads stdin: Claude Code sends the prompt there, and TokenTally
+/// It never reads stdin: Claude Code sends the prompt there, and ClaudeWatch
 /// has no business with it. On success it prints nothing, because Claude Code
 /// adds a UserPromptSubmit hook's stdout to the conversation.
 pub fn run_hook(data_dir: &Path) -> u8 {

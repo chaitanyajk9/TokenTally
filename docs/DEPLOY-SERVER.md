@@ -1,4 +1,4 @@
-# Deploying the TokenTally server
+# Deploying the ClaudeWatch server
 
 The server is one Node.js program with no npm packages. It keeps all its data in a single SQLite
 file. It receives usage reports from the PCs and serves the dashboard.
@@ -122,7 +122,7 @@ sudo nano /etc/systemd/system/tokentally.service
 
 ```ini
 [Unit]
-Description=TokenTally server
+Description=ClaudeWatch server
 After=network-online.target
 Wants=network-online.target
 
@@ -291,38 +291,38 @@ Backups are on by default in the image (`/data/backups`, 30 days).
 ## Windows Server (NSSM service)
 
 1. Install **Node.js 22 LTS or newer** from <https://nodejs.org> (the Windows Installer).
-2. Unpack `tokentally-server-x.y.z.tar.gz` to `C:\TokenTally\server`. Windows 10 and later
+2. Unpack `tokentally-server-x.y.z.tar.gz` to `C:\ClaudeWatch\server`. Windows 10 and later
    can unpack it from a command prompt with `tar -xzf tokentally-server-x.y.z.tar.gz`.
-3. Create the data folder `C:\TokenTally\data`.
+3. Create the data folder `C:\ClaudeWatch\data`.
 4. Download **NSSM** from <https://nssm.cc> and put `nssm.exe` somewhere on the PATH.
 5. Open an **administrator** command prompt and run:
 
 ```bat
-nssm install TokenTally "C:\Program Files\nodejs\node.exe" "--disable-warning=ExperimentalWarning src\index.mjs"
-nssm set TokenTally AppDirectory C:\TokenTally\server
-nssm set TokenTally AppEnvironmentExtra ^
+nssm install ClaudeWatch "C:\Program Files\nodejs\node.exe" "--disable-warning=ExperimentalWarning src\index.mjs"
+nssm set ClaudeWatch AppDirectory C:\ClaudeWatch\server
+nssm set ClaudeWatch AppEnvironmentExtra ^
   PORT=3000 ^
-  TT_DB=C:\TokenTally\data\tokentally.db ^
-  TT_BACKUP_DIR=C:\TokenTally\data\backups ^
-  TT_UPDATES_DIR=C:\TokenTally\data\updates
-nssm set TokenTally AppStdout C:\TokenTally\data\server.log
-nssm set TokenTally AppStderr C:\TokenTally\data\server.log
-nssm set TokenTally AppRotateFiles 1
-nssm set TokenTally AppRotateBytes 5000000
-nssm start TokenTally
+  TT_DB=C:\ClaudeWatch\data\tokentally.db ^
+  TT_BACKUP_DIR=C:\ClaudeWatch\data\backups ^
+  TT_UPDATES_DIR=C:\ClaudeWatch\data\updates
+nssm set ClaudeWatch AppStdout C:\ClaudeWatch\data\server.log
+nssm set ClaudeWatch AppStderr C:\ClaudeWatch\data\server.log
+nssm set ClaudeWatch AppRotateFiles 1
+nssm set ClaudeWatch AppRotateBytes 5000000
+nssm start ClaudeWatch
 ```
 
 6. Open the port in the firewall:
 
 ```bat
-netsh advfirewall firewall add rule name="TokenTally" dir=in action=allow protocol=TCP localport=3000
+netsh advfirewall firewall add rule name="ClaudeWatch" dir=in action=allow protocol=TCP localport=3000
 ```
 
 7. Restrict the data folder so only administrators and the service can read it, because the NSSM
    settings in the registry and the database are sensitive. By default the service runs as
-   LocalSystem. You can change that with `nssm set TokenTally ObjectName`.
+   LocalSystem. You can change that with `nssm set ClaudeWatch ObjectName`.
 
-To see or change settings later, run `nssm edit TokenTally`.
+To see or change settings later, run `nssm edit ClaudeWatch`.
 
 ---
 
@@ -393,7 +393,7 @@ All settings are environment variables. `.env.example` in the release lists them
 | `TT_TRUST_PROXY` | `false` | `true` **only** behind a reverse proxy (see HTTPS below) |
 
 The old `CLAUDEWATCH_*` names (`CLAUDEWATCH_DB`, `CLAUDEWATCH_ADMIN_PASSWORD`, …) still work, so
-an existing ClaudeWatch host can switch before renaming its variables.
+an existing old ClaudeWatch host can switch before renaming its variables.
 
 ---
 
@@ -449,11 +449,11 @@ To deliver a **new agent** version to the PCs, see "Publish the update" in
 
 ## Importing the old ClaudeWatch database
 
-This copies every PC, session and usage figure from the ClaudeWatch server, so the new dashboard
+This copies every PC, session and usage figure from the old ClaudeWatch server, so the new dashboard
 starts with all the old history. Old extension PCs keep reporting without any change, because
-the TokenTally server also accepts the extension's reports.
+the ClaudeWatch server also accepts the extension's reports.
 
-1. Install the TokenTally server, but **do not start it yet**. If you already started it, stop
+1. Install the ClaudeWatch server, but **do not start it yet**. If you already started it, stop
    it, and make sure it has no PCs yet. The import refuses to overwrite a database that holds
    PCs.
 2. Run the import. The old server may keep running, because its database is only read:
@@ -466,7 +466,7 @@ sudo -u tokentally node --disable-warning=ExperimentalWarning scripts/import.mjs
 
 The import prints how many rows it copied from each table.
 
-3. Stop the old ClaudeWatch server, and start TokenTally on **the same address and port**, so the
+3. Stop the old ClaudeWatch server, and start the new ClaudeWatch server on **the same address and port**, so the
    extensions keep reaching it.
 4. Open the dashboard and check the Usage page matches the old one.
 
@@ -477,10 +477,10 @@ PCs. Use `--merge` instead. It adds only the chats this server has never seen, s
 recorded before the agents were installed appear, and nothing is counted twice.
 
 Why it is needed: Claude Code deletes a chat's transcript 30 days after it was last used, so a
-newly installed agent can only read the last month or so. The ClaudeWatch extension recorded each
+newly installed agent can only read the last month or so. The ClaudeWatch VS Code extension recorded each
 reply as it happened, so its database still has the older months.
 
-1. Find the ClaudeWatch database. By default it is `data/claudewatch.db` in the ClaudeWatch
+1. Find the old ClaudeWatch database. By default it is `data/claudewatch.db` in the old ClaudeWatch
    server's folder (or the path in its `CLAUDEWATCH_DB` setting). If unsure:
    `find ~ -name claudewatch.db 2>/dev/null`.
 2. See what would happen. Nothing is written:
@@ -491,7 +491,7 @@ npm run import -- /path/to/claudewatch.db --merge --dry-run
 ```
 
 3. Read the report. It lists the chats it would add, the PCs it matched to PCs already here, and
-   the PCs it would add. A ClaudeWatch PC is the same as one here when both the PC name and the
+   the PCs it would add. An old ClaudeWatch PC is the same as one here when both the PC name and the
    developer name match (case is ignored). If someone typed their name differently in the two
    systems, the report suggests a `--rename`, for example `--rename "Chaitanya=Chaitanya Kulkarni"`.
    Add one `--rename` for each such person and run the dry run again until it looks right.
@@ -504,7 +504,7 @@ pm2 start tokentally
 ```
 
 The merge saves a copy of the database next to it first (`tokentally.db.before-merge-<time>`).
-To undo the merge, stop the server and put that copy back. The ClaudeWatch database is only read.
+To undo the merge, stop the server and put that copy back. The old ClaudeWatch database is only read.
 
 Running the merge again is safe. It adds nothing twice. Chats that a later run adds under a
 `--rename` are moved to the right person and PC.

@@ -14,7 +14,7 @@ use tokentally_core::cli;
 use tokentally_core::control::Controls;
 
 const USAGE: &str = "\
-TokenTally agent: records Claude Code usage metadata for your team.
+ClaudeWatch agent: records Claude Code usage metadata for your team.
 
 Usage:
   tokentally-agent                 run in the background (asks for the names the first time)

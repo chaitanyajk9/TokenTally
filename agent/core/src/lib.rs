@@ -1,4 +1,4 @@
-//! TokenTally agent core.
+//! ClaudeWatch agent core.
 //!
 //! Everything the agent does that does not need a window lives here, so it can
 //! be tested quickly on any machine without webkit or a desktop session.

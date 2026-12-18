@@ -30,7 +30,7 @@ tokentally-agent status
 It shows:
 
 ```
-TokenTally agent 0.1.0
+ClaudeWatch agent 0.1.0
   Status          Recording
   Server          http://192.168.2.5:3000
   PC / developer  asha-laptop / Asha Patel
@@ -182,7 +182,7 @@ does not:
 
 Also check:
 
-- The PC must run the TokenTally agent, not the old extension.
+- The PC must run the ClaudeWatch agent, not the old extension.
 - The hook must be in place (see above). `tokentally-agent status` shows the hook as `ok`,
   `repaired` or `locked`.
 - The PC must reach the server. A PC that was offline when you paused picks it up when it
@@ -209,7 +209,7 @@ There is no icon to look for. Check for the process instead:
 - **Ubuntu:** `pgrep -a tokentally-agent`
 - **Windows:** Task Manager → **Details** → `tokentally-agent.exe`
 
-If it is not there, start **TokenTally** from the app menu (Windows: the Start menu). It starts
+If it is not there, start **ClaudeWatch** from the app menu (Windows: the Start menu). It starts
 silently. If setup was never finished, the setup window opens instead. Then check its log (see
 [Where the logs are](#where-the-logs-are)) for the reason it stopped.
 

@@ -308,7 +308,7 @@ export function start() {
       process.stderr.write(
         [
           '',
-          `TokenTally server could not start: port ${port} is already in use.`,
+          `ClaudeWatch server could not start: port ${port} is already in use.`,
           '',
           '  Most often an earlier copy of this server is still running. Find it:',
           `    ss -ltnp | grep :${port}`,
@@ -318,10 +318,10 @@ export function start() {
       );
     } else if (err.code === 'EACCES') {
       process.stderr.write(
-        `\nTokenTally server could not start: permission denied for port ${port}. Use a port above 1023.\n\n`,
+        `\nClaudeWatch server could not start: permission denied for port ${port}. Use a port above 1023.\n\n`,
       );
     } else {
-      process.stderr.write(`\nTokenTally server could not start: ${err.message}\n\n`);
+      process.stderr.write(`\nClaudeWatch server could not start: ${err.message}\n\n`);
     }
     closeDatabase();
     process.exit(1);
@@ -333,7 +333,7 @@ export function start() {
     const addresses = lanAddresses();
     const lines = [
       '',
-      `TokenTally server ${VERSION}`,
+      `ClaudeWatch server ${VERSION}`,
       `  Listening   ${config.host}:${config.port}`,
       `  Approval    ${config.requireApproval ? 'required (PCs start as pending)' : 'automatic'}`,
       `  Enrollment  ${config.enrollmentToken ? 'token required' : 'no token configured'}`,
@@ -416,7 +416,7 @@ if (isMainModule(import.meta.url)) {
   try {
     start();
   } catch (err) {
-    process.stderr.write(`\nTokenTally server could not start.\n\n  ${err.message}\n\n${ENV_HELP}\n`);
+    process.stderr.write(`\nClaudeWatch server could not start.\n\n  ${err.message}\n\n${ENV_HELP}\n`);
     process.exit(1);
   }
 }

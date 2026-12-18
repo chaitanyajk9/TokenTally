@@ -4,7 +4,7 @@
 //   node scripts/make-latest-json.mjs <assets dir> <version> [notes]
 //
 // The agent fetches <server>/updates/latest.json, so every URL points at the
-// TokenTally server's /updates/ folder (TT_SERVER_URL), where the admin
+// ClaudeWatch server's /updates/ folder (TT_SERVER_URL), where the admin
 // publishes the files with scripts/publish-update.sh. Only packages that have
 // a .sig (signed with the updater key) are listed.
 

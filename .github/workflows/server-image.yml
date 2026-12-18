@@ -1,7 +1,7 @@
 name: Server image
 
-# Builds the TokenTally server image for amd64 and arm64 and pushes it to
-# GitHub Container Registry as ghcr.io/<owner>/tokentally-server.
+# Builds the ClaudeWatch server image for amd64 and arm64 and pushes it to
+# GitHub Container Registry as ghcr.io/<owner>/claudewatch-app-server.
 
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository_owner }}/tokentally-server
+          images: ghcr.io/${{ github.repository_owner }}/claudewatch-app-server
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

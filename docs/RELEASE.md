@@ -41,7 +41,7 @@ Under **Settings → Secrets and variables → Actions → Secrets**.
 
 | Secret | Meaning |
 |---|---|
-| `TT_UNINSTALL_PASSWORD` | **Required.** At least 10 characters. Needed to uninstall TokenTally, remove its pause hook or change the names on a PC (see [ADMIN-GUIDE.md](ADMIN-GUIDE.md#the-uninstall-password)). Only a salted hash of it goes into the installers. The release stops without it. |
+| `TT_UNINSTALL_PASSWORD` | **Required.** At least 10 characters. Needed to uninstall ClaudeWatch, remove its pause hook or change the names on a PC (see [ADMIN-GUIDE.md](ADMIN-GUIDE.md#the-uninstall-password)). Only a salted hash of it goes into the installers. The release stops without it. |
 | `TT_ENROLLMENT_TOKEN` | Shared secret new PCs send when they register. Set the same value as `TT_ENROLLMENT_TOKEN` on the server. |
 | `TAURI_SIGNING_PRIVATE_KEY` | Signs update packages (step 4). Without it, PCs never update themselves. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for that key |
@@ -101,9 +101,9 @@ draft `v0.2.0` with:
 
 | File | What it is |
 |---|---|
-| `TokenTally_0.2.0_amd64.deb` | Ubuntu installer |
-| `TokenTally_0.2.0_x64-setup.exe` | Windows, per user |
-| `TokenTally_0.2.0_x64_en-US.msi` | Windows, whole machine |
+| `claudewatch-app_0.2.0_amd64.deb` | Ubuntu installer |
+| `claudewatch-app_0.2.0_x64-setup.exe` | Windows, per user |
+| `claudewatch-app_0.2.0_x64_en-US.msi` | Windows, whole machine |
 | `*.sig` | Signatures of the update packages |
 | `latest.json` | The update manifest the agents read |
 | `tokentally-server-0.2.0.tar.gz` | The server |

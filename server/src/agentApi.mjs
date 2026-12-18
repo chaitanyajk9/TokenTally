@@ -4,7 +4,7 @@ import { handleEvents, handleRegister, resolveDevice } from './deviceApi.mjs';
 import { createSelfLink } from './web.mjs';
 
 /**
- * The device API the TokenTally agent speaks, under /api/v1. Every call but
+ * The device API the ClaudeWatch agent speaks, under /api/v1. Every call but
  * registration carries the device's bearer token.
  *
  * Besides delivering usage, the agent learns its policy here (whether its

@@ -77,7 +77,7 @@ jobs:
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-              --title "TokenTally $TAG" --notes "See CHANGELOG.md. Publish to PCs with scripts/publish-update.sh $TAG."
+              --title "ClaudeWatch $TAG" --notes "See CHANGELOG.md. Publish to PCs with scripts/publish-update.sh $TAG."
 
   agent:
     name: Agent (${{ matrix.name }})
@@ -186,6 +186,11 @@ jobs:
               cp "$bundle"/nsis/*-setup.exe dist/
               cp "$bundle"/msi/*.msi.sig "$bundle"/nsis/*-setup.exe.sig dist/ 2>/dev/null || true ;;
           esac
+          # Tauri names the files after the product (ClaudeWatch_0.1.4_amd64.deb);
+          # they are published as claudewatch-app_0.1.4_amd64.deb and so on.
+          for f in dist/ClaudeWatch_*; do
+            [ -e "$f" ] && mv "$f" "dist/claudewatch-app_${f#dist/ClaudeWatch_}"
+          done
           ls -l dist
 
       - name: Attach to the draft release
@@ -208,7 +213,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name="tokentally-server-${{ needs.prepare.outputs.version }}"
+          name="claudewatch-app-server-${{ needs.prepare.outputs.version }}"
           mkdir -p "dist/$name"
           cp -r server/package.json server/README.md server/src server/public server/scripts server/Dockerfile "dist/$name/"
           cp .env.example scripts/publish-update.sh "dist/$name/"
@@ -233,7 +238,7 @@ jobs:
           mkdir assets
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
           rm -f assets/latest.json assets/SHA256SUMS
-          node scripts/make-latest-json.mjs assets "${{ needs.prepare.outputs.version }}" "TokenTally $TAG"
+          node scripts/make-latest-json.mjs assets "${{ needs.prepare.outputs.version }}" "ClaudeWatch $TAG"
           files="assets/SHA256SUMS"
           if [ -f assets/latest.json ]; then files="$files assets/latest.json"; fi
           gh release upload "$TAG" $files --repo "$GITHUB_REPOSITORY" --clobber

@@ -48,7 +48,7 @@ impl Status {
     pub fn report(&self) -> String {
         let or_dash = |v: &Option<String>| v.clone().unwrap_or_else(|| "—".into());
         let mut lines = vec![
-            format!("TokenTally agent {}", self.agent_version),
+            format!("ClaudeWatch agent {}", self.agent_version),
             format!("  Status          {}", self.headline()),
             format!("  Server          {}", self.server_url),
             format!(

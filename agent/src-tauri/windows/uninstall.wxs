@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  TokenTally MSI (per-machine) custom actions. "Path" is the File Id the Tauri
+  ClaudeWatch MSI (per-machine) custom actions. (Ids and the Run value keep the
+  product's earlier name, TokenTally, so upgrades from it stay clean.) "Path" is the File Id the Tauri
   template gives the main program. Pulled in through the component group,
   which tauri.conf.json references.
 
@@ -11,7 +12,7 @@
   - A machine-wide Run entry starts the tray for everyone at login.
   - Uninstall (not upgrade): "uninstall-user" as the person uninstalling. It
     needs the uninstall password: from the UNINSTALLPASSWORD property (silent
-    removal: msiexec /x TokenTally.msi /qn UNINSTALLPASSWORD=...), or else a
+    removal: msiexec /x claudewatch-app.msi /qn UNINSTALLPASSWORD=...), or else a
     small password window. Without it the action fails and the uninstall is
     rolled back. Then it removes their hook, device token, data and
     start-at-login entry, and "unlock" runs as SYSTEM, before the files go.

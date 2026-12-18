@@ -1,4 +1,4 @@
-# TokenTally architecture
+# ClaudeWatch architecture
 
 Status: **approved 2026-12-18**. Section 11 records the decisions.
 Every Claude Code fact this design depends on is listed in section 2 with where it was verified.
@@ -15,7 +15,7 @@ Every Claude Code fact this design depends on is listed in section 2 with where 
  │   │                      <slug>/<sid>/subagents│            │                              │
  │   │                                            │  HTTPS/HTTP│  /api/v1/devices/*  (agent)  │
  │   │ UserPromptSubmit hook                      │  bearer    │  /api/devices/*   (legacy    │
- │   ▼                                            │  token     │      ClaudeWatch extension)  │
+ │   ▼                                            │  token     │      ClaudeWatch VS Code extension)  │
  │ tokentally-agent hook user-prompt-submit       │◄──────────►│  /admin/*, /auth/* (web UI)  │
  │   reads policy.json only, exit 0 / exit 2      │            │  /updates/*  (update feed)   │
  │                                                │            │  /healthz                    │
@@ -44,7 +44,7 @@ listening port.
 | F1 | Transcripts are at `<config>/projects/<project>/<session-id>.jsonl`. `<project>` is the cwd with non-alphanumerics replaced by `-`, and is truncated with a hash appended past 200 chars. | code.claude.com/docs/en/sessions.md; 13 files on this PC |
 | F2 | **Subagent transcripts** are at `<config>/projects/<project>/<session>/subagents/agent-*.jsonl`, in the same format, deleted along with the parent. | code.claude.com/docs/en/claude-directory.md (folder); filename pattern only seen on this PC |
 | F3 | Subagent usage is **not** repeated in the parent transcript. Their lines carry the parent's `sessionId` and `isSidechain: true`. | This PC: 2 subagent files, 55 messages, 6.6M tokens, 0 message IDs overlapping with the parent |
-| F4 | Claude Code writes 1–6 lines per API message, and each line repeats the **identical** `usage`. Dedup by `message.id` is correct. `requestId` maps 1:1 to `message.id` when present. | This PC: 5,347 message IDs, 0 with differing usage across lines, 0 requestIds mapping to >1 message.id (Claude Code 2.1.301–2.1.346). Matches ClaudeWatch's note (2.1.199). |
+| F4 | Claude Code writes 1–6 lines per API message, and each line repeats the **identical** `usage`. Dedup by `message.id` is correct. `requestId` maps 1:1 to `message.id` when present. | This PC: 5,347 message IDs, 0 with differing usage across lines, 0 requestIds mapping to >1 message.id (Claude Code 2.1.301–2.1.346). Matches old ClaudeWatch's note (2.1.199). |
 | F5 | `<synthetic>` replies have all-zero usage and no `requestId`. | This PC: 2 lines |
 | F6 | `CLAUDE_CONFIG_DIR` moves settings, session history (transcripts) and `.credentials.json`, and changes the macOS Keychain entry key. | code.claude.com/docs/en/settings.md, claude-directory.md, authentication.md |
 | F7 | Transcripts are kept for `cleanupPeriodDays`, **default 30**. A 56-day history scan therefore usually finds ≤ 30 days. | code.claude.com/docs/en/claude-directory.md |
@@ -139,9 +139,9 @@ HTTP body, and that the project name does.
 **Counting rules.**
 - Only `type == "assistant"` lines that have `message.usage` count.
 - The dedup key is `message.id`, falling back to `requestId`. A line with neither is **not
-  counted**, which is the conservative choice inherited from ClaudeWatch (F4).
+  counted**, which is the conservative choice inherited from old ClaudeWatch (F4).
 - Models starting with `<` (`<synthetic>`) are ignored entirely: they are not counted as replies
-  and not listed as a model (F5). This changes ClaudeWatch slightly; it counted them as messages.
+  and not listed as a model (F5). This changes old ClaudeWatch slightly; it counted them as messages.
 - The slot is `floor(timestamp / 15 min)` in UTC, using the reply's own timestamp. A missing or
   unparseable timestamp falls back to the file's mtime (rare; logged).
 - A slot holds `{start, lastAt, input, output, cache_creation, cache_read, thinking, messages,
@@ -162,7 +162,7 @@ sends absolute slots in chunks of ≤ 200, oldest first. Live collection continu
 cursors.
 
 **Local state.** `state.json` holds the cursors and the per-session slots of the last 56 days.
-Older slots are pruned. It is written atomically (tmp file + rename with retry, as in ClaudeWatch).
+Older slots are pruned. It is written atomically (tmp file + rename with retry, as in old ClaudeWatch).
 
 State directory:
 - Linux: `$XDG_DATA_HOME/tokentally` (`~/.local/share/tokentally`)
@@ -175,7 +175,7 @@ State directory:
   Each file is written tmp-then-rename. Delivery is FIFO by sequence. The limit is 20,000 events;
   when it is full the oldest event is dropped, logged and reported in the heartbeat.
 - `eventId = sha256(deviceId | kind | sessionId | canonical payload)[..32]`, which is
-  content-addressed as in ClaudeWatch. The server dedups on it.
+  content-addressed as in old ClaudeWatch. The server dedups on it.
 - Events are sent in batches of ≤ 100.
 - Retry behaviour, ported from `syncService.ts`:
   - Backoff with full jitter, from 2 s up to 5 min.
@@ -274,7 +274,7 @@ Hook behaviour (`policy.rs`, `cli::hook`):
   `hook.repaired` and `hook.failed` go into the audit log.
 - `tokentally-agent repair-hook` and `remove-hook` do the same from the command line; the
   uninstallers run `remove-hook`.
-- There is no "admin removed, don't repair" flag as in ClaudeWatch, because monitoring is
+- There is no "admin removed, don't repair" flag as in old ClaudeWatch, because monitoring is
   mandatory. Repairs are rate-limited to once per minute.
 
 ### 4.7 Log out (admin command)
@@ -315,8 +315,8 @@ Commands are executed at most once: the agent records completed command IDs in `
     uninstall (not upgrade) `uninstall-user` as the person, then `unlock` as SYSTEM.
   - The per-user NSIS installer has no administrator step, so it cannot lock. Use the MSI.
   - On macOS there is no installer step, so an administrator runs
-    `sudo /Applications/TokenTally.app/Contents/MacOS/tokentally-agent lock` (and `unlock`).
-  - `unlock` removes the file only if it holds a TokenTally hook.
+    `sudo /Applications/ClaudeWatch.app/Contents/MacOS/tokentally-agent lock` (and `unlock`).
+  - `unlock` removes the file only if it holds a ClaudeWatch hook.
 - While locked, the hook guard reports `locked` and removes its user-level copy, which would
   otherwise run the hook twice.
 
@@ -343,7 +343,7 @@ Commands are executed at most once: the agent records completed command IDs in `
   `--password` (the MSI's UNINSTALLPASSWORD property), `TOKENTALLY_UNINSTALL_PASSWORD`, a terminal
   prompt, or, on Windows without a terminal, a small password window (`password_window.rs`, a
   second short-lived Tauri app that gives up after 10 minutes). A wrong password costs 2 s.
-  Without a built-in hash nothing is asked. This stops the normal ways to switch TokenTally off;
+  Without a built-in hash nothing is asked. This stops the normal ways to switch ClaudeWatch off;
   it cannot stop an administrator of the PC deleting files, which the Team page then shows as a
   silent PC.
 - **Updates** (`updates.rs`): `tauri-plugin-updater` reads `<TT_SERVER_URL>/updates/latest.json`.
@@ -380,7 +380,7 @@ Commands are executed at most once: the agent records completed command IDs in `
 
 ## 5. Event schema
 
-The envelope is unchanged from ClaudeWatch, so the server needs only one ingest path:
+The envelope is unchanged from old ClaudeWatch, so the server needs only one ingest path:
 
 ```json
 POST /api/v1/devices/events
@@ -393,20 +393,20 @@ POST /api/v1/devices/events
 |---|---|---|
 | `usage.slots` | `{sessionId, firstAt, lastAt, slots:[{start, lastAt, totals:{inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, thinkingTokens}, messages, models:{name:count}}]}` (≤ 200 slots) | Upsert each slot (absolute), then recompute the session totals from the slots. `project` (the agent) or `workspace` (the extension) is stored in `sessions.workspace` as a name only (the last part of a path); the newest wins. `gitBranch` is ignored. |
 | `session.activity` (new) | `{sessionId, state: "working"\|"idle"\|"ended", at}` | Updates **only** `sessions.state` and `updated_at`, never token columns. It drives the Live page. The agent sends `working` on the first new reply after a quiet spell, `idle` after 10 min with none, and `ended` after 60 min. |
-| legacy `session.start`, `usage.delta`, `session.update`, `session.end` | as in ClaudeWatch | Unchanged, for extension PCs |
+| legacy `session.start`, `usage.delta`, `session.update`, `session.end` | as in old ClaudeWatch | Unchanged, for extension PCs |
 
 Limits:
 - Strings are truncated (session ID ≤ 200, model ≤ 120).
 - Token values must be integers in 0 … 10⁹ per slot.
 - `slots.length` ≤ 500 is accepted (the agent sends ≤ 200).
 - Slot `start` must sit on a 15-minute boundary, and nothing dated more than 5 minutes in the
-  future is accepted (as in ClaudeWatch).
+  future is accepted (as in old ClaudeWatch).
 
 ---
 
 ## 6. Never counting a session twice (extension and agent on the same PC)
 
-During rollout one PC can run both the ClaudeWatch extension (a random device UUID) and the agent
+During rollout one PC can run both the ClaudeWatch VS Code extension (a random device UUID) and the agent
 (a hashed UUID). Both read the same transcript, and both may report the same session ID.
 
 **The rules:**
@@ -424,7 +424,7 @@ During rollout one PC can run both the ClaudeWatch extension (a random device UU
 4. After that, any event from the extension for that session (`usage.slots`, `usage.delta`,
    `session.start`, `session.end`) is **acknowledged and ignored**: it is recorded in `events` so
    the extension stops retrying, but nothing is applied.
-5. If the hostnames differ, the agent's event for that session is rejected (ClaudeWatch's
+5. If the hostnames differ, the agent's event for that session is rejected (old ClaudeWatch's
    current rule), and the extension's figures stand. Nothing is counted twice either way.
 6. An agent never loses a session to an extension.
 
@@ -443,8 +443,8 @@ so they also follow the owner's figures.
 
 ## 7. Server database (SQLite, `PRAGMA user_version`)
 
-Versions 0–3 are ClaudeWatch's migrations, ported unchanged. That is why a ClaudeWatch database
-opens and upgrades in place. **Version 4** (TokenTally) adds:
+Versions 0–3 are old ClaudeWatch's migrations, ported unchanged. That is why an old ClaudeWatch database
+opens and upgrades in place. **Version 4** (ClaudeWatch) adds:
 
 ```sql
 -- devices: who reports, and their health
@@ -496,7 +496,7 @@ the dashboard password hashes and the session key.
   readers (`rowModel`) accept both forms.
 - The **import** (`npm run import -- /path/to/claudewatch.db`):
   1. Refuses if the target database already holds devices.
-  2. Copies the source with `VACUUM INTO` (consistent even while ClaudeWatch is running).
+  2. Copies the source with `VACUUM INTO` (consistent even while the old ClaudeWatch server is running).
   3. Opens it, which runs migrations v0→v6.
   4. Prints the counts.
 
@@ -520,14 +520,14 @@ the dashboard password hashes and the session key.
 ### Device API, agent (`/api/v1`, bearer token unless noted)
 | Method & path | Notes |
 |---|---|
-| `POST /api/v1/devices/register` | No auth. Rate-limited, enrollment token checked. The ClaudeWatch approve/pending/revoked logic is reused. Sets `client_kind='agent'`. Rotates the token on every call. |
+| `POST /api/v1/devices/register` | No auth. Rate-limited, enrollment token checked. The old ClaudeWatch approve/pending/revoked logic is reused. Sets `client_kind='agent'`. Rotates the token on every call. |
 | `POST /api/v1/devices/heartbeat` | Health fields (4.5). The response includes `policy`, `commands` and `features`. |
 | `GET  /api/v1/devices/policy?deviceId=` | `{paused, message, updatedAt, commands:[{id, kind, createdAt}]}`. Delivering a command sets `delivered_at`. |
 | `POST /api/v1/devices/events` | The envelope in section 5 |
 | `POST /api/v1/devices/commands/{id}/result` | `{ok, detail}`. Completes the command and updates its audit row. |
 | `POST /api/v1/devices/self-link` | Only if Q3 = A. Returns a one-time URL (valid for 60 s) for the developer's own view. |
 
-### Device API, legacy ClaudeWatch extension (`${TT_BASE_PATH}`, default `/api`)
+### Device API, legacy ClaudeWatch VS Code extension (`${TT_BASE_PATH}`, default `/api`)
 These routes are unchanged:
 - `/devices/register`, `/devices/heartbeat`, `/devices/events`, `/devices/status`
 - `/sessions/start|update|end`, `/usage/summary`, `/health`
@@ -540,7 +540,7 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 | `GET /login`, `POST /auth/login {password}`, `POST /auth/logout`, `GET /auth/me` | The password decides the role. `/auth/me` returns `{role, csrfToken}`. Login answers 409 until an admin password exists. |
 | `GET /setup`, `POST /auth/setup {code, password}` | None. Only while no admin password is stored; the code is printed in the server log. Afterwards `/setup` redirects to `/login` and the POST answers 409. |
 | `GET /` + static dashboard | Any logged-in role; otherwise a redirect to `/login` (or `/setup` before the first password) |
-| `GET /admin/dashboard` (Live and Usage, as in ClaudeWatch) | viewer+ |
+| `GET /admin/dashboard` (Live and Usage, as in old ClaudeWatch) | viewer+ |
 | `GET /admin/team` (developers with pause state and PCs with health, for the Team page) | viewer+ |
 | `GET /admin/pcs` | viewer+ |
 | `GET /admin/controls` (the same as `/admin/team`, kept for scripts) | admin |
@@ -570,7 +570,7 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
   `X-Forwarded-For` only when `TT_TRUST_PROXY=true`). Password comparisons are constant-time.
 - **Startup checks:** `TT_ADMIN_PASSWORD` / `TT_VIEWER_PASSWORD`, if set, must be ≥ 12 characters
   and differ. Passwords set on the dashboard must be ≥ 12 characters and differ too.
-- **CSP:** ClaudeWatch's strict CSP (no inline script or style) is kept, and the login page is a
+- **CSP:** old ClaudeWatch's strict CSP (no inline script or style) is kept, and the login page is a
   static file like the rest.
 - **Logs:** never include request bodies, Authorization headers or cookies.
 
@@ -580,9 +580,9 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 
 | Page | Source | Notes |
 |---|---|---|
-| **Live** | ClaudeWatch `liveSessions`, ported | Today only. Agent sessions get their working/idle state from `session.activity`. Each card shows the chat's project name (`sessions.workspace`). |
-| **Usage** | ClaudeWatch `periodUsage` and `renderUsage`, ported | Week, Month, All time, Ranking and Usage by model. Weeks run Tuesday to Monday. The cache-share note is kept. Wording is always "tokens recorded". |
-| **Team** (viewer+) | `/admin/team`, plus the dashboard data for usage | One card per developer: working now, tokens today, this week and all time, and the pause state. Under it, a table of their PCs: OS, TokenTally and Claude Code versions, online or last seen, hook status, logged in, backlog, all-time tokens and sessions, with problems and warnings written under the row. A PC is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. PCs with no developer name get their own card. Search and filters (working now, needs attention, paused) work without reloading. Admins also get Pause/Resume with an optional message per developer, and per PC Approve/Block (pending), Block (approved), Unblock (blocked) and Log out, each risky one with a confirm dialog. There is no Remove: usage history is never deleted from the dashboard (*changed 2026-12-18*). *Changed 2026-12-18: this replaces the Developers, PCs and Controls pages, and the Projects page was removed.* |
+| **Live** | old ClaudeWatch `liveSessions`, ported | Today only. Agent sessions get their working/idle state from `session.activity`. Each card shows the chat's project name (`sessions.workspace`). |
+| **Usage** | old ClaudeWatch `periodUsage` and `renderUsage`, ported | Week, Month, All time, Ranking and Usage by model. Weeks run Tuesday to Monday. The cache-share note is kept. Wording is always "tokens recorded". |
+| **Team** (viewer+) | `/admin/team`, plus the dashboard data for usage | One card per developer: working now, tokens today, this week and all time, and the pause state. Under it, a table of their PCs: OS, ClaudeWatch and Claude Code versions, online or last seen, hook status, logged in, backlog, all-time tokens and sessions, with problems and warnings written under the row. A PC is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. PCs with no developer name get their own card. Search and filters (working now, needs attention, paused) work without reloading. Admins also get Pause/Resume with an optional message per developer, and per PC Approve/Block (pending), Block (approved), Unblock (blocked) and Log out, each risky one with a confirm dialog. There is no Remove: usage history is never deleted from the dashboard (*changed 2026-12-18*). *Changed 2026-12-18: this replaces the Developers, PCs and Controls pages, and the Projects page was removed.* |
 | **Audit log** (new) | `audit` | Time, actor (`admin` / `viewer` / device name), action, target and result. Paginated. |
 
 ---
@@ -608,7 +608,7 @@ empty**. Debug builds also accept a runtime `TT_SERVER_URL` override.
 **Server (runtime):**
 - the variables in build prompt §5.1, with the `TT_` names
 - `TT_BASE_PATH` is the legacy extension API prefix (default `/api`)
-- `CLAUDEWATCH_*` names are accepted as fallbacks, so an existing ClaudeWatch systemd unit keeps
+- `CLAUDEWATCH_*` names are accepted as fallbacks, so an existing old ClaudeWatch systemd unit keeps
   working
 
 ---
@@ -617,7 +617,7 @@ empty**. Debug builds also accept a runtime `TT_SERVER_URL` override.
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | Subagent usage | **Counted** under the parent session. Figures are higher than ClaudeWatch's for the same period; the admin guide explains why. |
+| Q1 | Subagent usage | **Counted** under the parent session. Figures are higher than old ClaudeWatch's for the same period; the admin guide explains why. |
 | Q2 | Extension and agent on one PC | **The agent takes over** a session when the hostname matches (section 6). |
 | Q3 | Developer's own view | **One-time link**: the tray asks the server for a 60-second link, which opens a `developer` role session that sees only that developer's Usage. | *Changed 2026-12-18: the agent has no UI, so nothing on the PC asks for the link any more. The server endpoint remains.*
 | Q4 | Policy max age | **72 h** (`TT_POLICY_MAX_AGE_HOURS`) |

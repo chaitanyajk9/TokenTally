@@ -114,7 +114,10 @@ fn ensure_autostart(app: &AppHandle) {
         return;
     }
     let autolaunch = app.autolaunch();
-    if !autolaunch.is_enabled().unwrap_or(false) {
+    // On Windows the entry holds the program's path, which moves when an
+    // update installs it elsewhere (TokenTally became ClaudeWatch), so it is
+    // written again on every start.
+    if cfg!(windows) || !autolaunch.is_enabled().unwrap_or(false) {
         if let Err(err) = autolaunch.enable() {
             tracing::warn!("could not turn on start at login: {err}");
         }
@@ -137,7 +140,7 @@ fn get_view() -> View {
 #[tauri::command]
 fn save_setup(app: AppHandle, pc_name: String, developer_name: String) -> Result<(), String> {
     if set_up() {
-        return Err("TokenTally is already set up on this PC.".into());
+        return Err("ClaudeWatch is already set up on this PC.".into());
     }
     let setup = Setup::complete(&pc_name, &developer_name)?;
     setup
@@ -210,7 +213,7 @@ pub fn run() {
     let app = match result {
         Ok(app) => app,
         Err(err) => {
-            tracing::error!("TokenTally could not start: {err}");
+            tracing::error!("ClaudeWatch could not start: {err}");
             return;
         }
     };

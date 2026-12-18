@@ -1,11 +1,11 @@
-//! The uninstall password: removing TokenTally, taking out its pause hook, or
+//! The uninstall password: removing ClaudeWatch, taking out its pause hook, or
 //! changing the names after setup needs it.
 //!
 //! It is set at build time (`TT_UNINSTALL_PASSWORD`) and compiled in only as a
 //! salted PBKDF2 hash (`TT_UNINSTALL_HASH`, made by build.rs). A build without
 //! it asks for nothing.
 //!
-//! This stops the normal ways of switching TokenTally off. It cannot stop an
+//! This stops the normal ways of switching ClaudeWatch off. It cannot stop an
 //! administrator of the PC deleting files by hand; the dashboard shows such a
 //! PC as silent.
 
@@ -64,7 +64,7 @@ pub enum Prompt {
     Never,
 }
 
-/// Allows `action` (e.g. "Removing TokenTally") if no password is needed, or
+/// Allows `action` (e.g. "Removing ClaudeWatch") if no password is needed, or
 /// the right one is given in the environment or typed on the terminal.
 pub fn authorize(action: &str, prompt: Prompt) -> Result<(), String> {
     if !required() {
@@ -73,12 +73,12 @@ pub fn authorize(action: &str, prompt: Prompt) -> Result<(), String> {
     let password = match (from_env(), prompt) {
         (Some(p), _) => p,
         (None, Prompt::Terminal) if std::io::stdin().is_terminal() => {
-            rpassword::prompt_password(format!("{action} needs the TokenTally uninstall password: "))
+            rpassword::prompt_password(format!("{action} needs the ClaudeWatch uninstall password: "))
                 .map_err(|e| format!("Could not read the password: {e}"))?
         }
         (None, _) => {
             return Err(format!(
-                "{action} needs the TokenTally uninstall password. Run it in a terminal, or set {PASSWORD_ENV}."
+                "{action} needs the ClaudeWatch uninstall password. Run it in a terminal, or set {PASSWORD_ENV}."
             ))
         }
     };

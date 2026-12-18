@@ -45,8 +45,8 @@ impl Setup {
 
 /// The notice shown on first run, in the setup window and in the terminal.
 pub const PRIVACY_NOTICE: &str = "\
-TokenTally records how you use Claude Code on this PC and sends it to your
-company's TokenTally server.
+ClaudeWatch records how you use Claude Code on this PC and sends it to your
+company's ClaudeWatch server.
 
 What is collected:
   - token counts by type (input, output, cache write, cache read)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publishes a TokenTally release to the server's update folder, so agents on
+# Publishes a ClaudeWatch release to the server's update folder, so agents on
 # every PC update themselves (Windows, macOS) or offer the update (Linux).
 #
 #   scripts/publish-update.sh v0.2.0 [updates dir]

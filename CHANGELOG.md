@@ -4,6 +4,16 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## 0.1.4 (2026-12-18)
 
+- TokenTally is now called **ClaudeWatch**: in the installers, the setup
+  window, the dashboard and the docs. The installers are published as
+  `claudewatch-app_<version>_…` and the Ubuntu package is `claude-watch`.
+  Installed over TokenTally, each installer keeps everyone's setup: the
+  `.deb` takes over the `token-tally` package without running its removal
+  (no password, nothing reset), the `.msi` upgrades in place, and the `.exe`
+  takes over the per-user install. The programs, data folders, keychain
+  entry and `TT_`/`TOKENTALLY_` settings keep their names. See "Upgrading from
+  TokenTally" in docs/INSTALL-AGENT.md.
+- The server package and image are now `claudewatch-app-server`.
 - The Live page shows the project each chat works in: the name of its git
   repository (work in `shop/src/api` shows as `shop`), or of its folder
   outside a repository. Only the name leaves the PC, never the folder's path,

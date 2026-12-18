@@ -1,0 +1,4 @@
+Not a library. ClaudeWatch ships this file at the path where the TokenTally
+package (the product's earlier name) had one, so that installing ClaudeWatch
+over TokenTally takes over every file of the old package and dpkg lets it
+disappear without running its removal script. Nothing loads it.

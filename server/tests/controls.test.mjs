@@ -132,7 +132,7 @@ describe('controls', () => {
     const pcs = (await call('GET', '/admin/pcs', null, viewer)).body.pcs;
     const bob = pcs.find((p) => p.deviceId === OLD);
     assert.equal(bob.clientKind, 'extension');
-    assert.match(bob.problems.join(' '), /old extension/);
+    assert.match(bob.problems.join(' '), /old VS Code extension/);
     assert.equal(bob.canLogOut, false);
   });
 

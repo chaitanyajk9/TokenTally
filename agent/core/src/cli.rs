@@ -127,7 +127,7 @@ pub fn setup(args: &[String]) -> ExitCode {
     };
     match Setup::complete(&pc, &dev).and_then(|s| s.save(&data_dir).map_err(|e| e.to_string())) {
         Ok(()) => {
-            println!("Saved. TokenTally will record Claude Code usage for {dev} on {pc}.");
+            println!("Saved. ClaudeWatch will record Claude Code usage for {dev} on {pc}.");
             ExitCode::SUCCESS
         }
         Err(err) => {
@@ -141,7 +141,7 @@ pub fn setup(args: &[String]) -> ExitCode {
 pub fn status() -> ExitCode {
     let data_dir = crate::paths::data_dir();
     if Setup::load(&data_dir).is_none() {
-        println!("TokenTally is not set up on this PC yet. Run: tokentally-agent setup");
+        println!("ClaudeWatch is not set up on this PC yet. Run: tokentally-agent setup");
         return ExitCode::from(3);
     }
     match StatusFile::read(&data_dir) {
@@ -150,7 +150,7 @@ pub fn status() -> ExitCode {
             ExitCode::SUCCESS
         }
         None => {
-            println!("TokenTally is set up but has not run yet. Start it with: tokentally-agent --headless");
+            println!("ClaudeWatch is set up but has not run yet. Start it with: tokentally-agent --headless");
             ExitCode::from(3)
         }
     }
@@ -159,12 +159,12 @@ pub fn status() -> ExitCode {
 /// Builds an agent from the build-time server URL and the saved setup.
 pub fn build_agent(ext: Box<dyn Extensions>) -> Result<Agent, String> {
     let server_url = crate::config::server_url().ok_or_else(|| {
-        "This build of TokenTally has no server address. It must be built with TT_SERVER_URL."
+        "This build of ClaudeWatch has no server address. It must be built with TT_SERVER_URL."
             .to_string()
     })?;
     let data_dir = crate::paths::data_dir();
     let setup = Setup::load(&data_dir)
-        .ok_or_else(|| "TokenTally is not set up yet. Run: tokentally-agent setup".to_string())?;
+        .ok_or_else(|| "ClaudeWatch is not set up yet. Run: tokentally-agent setup".to_string())?;
     let cfg = AgentConfig {
         claude_dir: crate::paths::claude_config_dir(),
         device_id: device_id(&data_dir),
@@ -172,7 +172,7 @@ pub fn build_agent(ext: Box<dyn Extensions>) -> Result<Agent, String> {
         server_url,
         setup,
     };
-    Agent::new(cfg, ext).map_err(|e| format!("Could not open TokenTally's data folder: {e}"))
+    Agent::new(cfg, ext).map_err(|e| format!("Could not open ClaudeWatch's data folder: {e}"))
 }
 
 /// `tokentally-agent --headless`: runs until Ctrl-C or SIGTERM.
@@ -185,7 +185,7 @@ pub fn headless(ext: Box<dyn Extensions>) -> ExitCode {
                 return ExitCode::from(2);
             }
         } else {
-            eprintln!("TokenTally is not set up yet. Run: tokentally-agent setup --pc-name NAME --developer NAME");
+            eprintln!("ClaudeWatch is not set up yet. Run: tokentally-agent setup --pc-name NAME --developer NAME");
             return ExitCode::from(2);
         }
     }
@@ -201,11 +201,11 @@ pub fn headless(ext: Box<dyn Extensions>) -> ExitCode {
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed));
     tracing::info!(
         version = crate::AGENT_VERSION,
-        "TokenTally agent started (headless)"
+        "ClaudeWatch agent started (headless)"
     );
-    eprintln!("TokenTally is recording Claude Code usage. `tokentally-agent status` shows what it is doing.");
+    eprintln!("ClaudeWatch is recording Claude Code usage. `tokentally-agent status` shows what it is doing.");
     agent.run(&stop);
-    tracing::info!("TokenTally agent stopped");
+    tracing::info!("ClaudeWatch agent stopped");
     ExitCode::SUCCESS
 }
 
@@ -300,7 +300,7 @@ const DATA_ENTRIES: &[&str] = &[
     "backups",
 ];
 
-/// Removes this person's TokenTally traces: the hook entry, the device token
+/// Removes this person's ClaudeWatch traces: the hook entry, the device token
 /// in the keychain and the agent's data. Returns what it did, line by line.
 /// Autostart entries are the tray app's (see src-tauri).
 pub fn uninstall_user() -> Vec<String> {
@@ -373,7 +373,7 @@ pub fn check_uninstall_password(args: &[String]) -> ExitCode {
     } else {
         crate::protect::Prompt::Terminal
     };
-    match crate::protect::authorize("Removing TokenTally", prompt) {
+    match crate::protect::authorize("Removing ClaudeWatch", prompt) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("{err}");

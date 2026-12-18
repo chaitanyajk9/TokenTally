@@ -147,6 +147,7 @@ impl Api {
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))
+            // The product's earlier name; servers and logs may know it.
             .user_agent(format!("TokenTally-Agent/{}", crate::AGENT_VERSION))
             .build()
             .expect("HTTP client");

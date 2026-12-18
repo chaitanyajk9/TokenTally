@@ -1,4 +1,4 @@
-//! TokenTally's entry in Claude Code's `settings.json`: the UserPromptSubmit
+//! ClaudeWatch's entry in Claude Code's `settings.json`: the UserPromptSubmit
 //! hook that enforces a pause.
 //!
 //! The settings file belongs to the developer. So:

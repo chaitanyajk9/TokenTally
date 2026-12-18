@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TokenTally</title>
+    <title>ClaudeWatch</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <main id="app">
       <header>
-        <h1>TokenTally</h1>
+        <h1>ClaudeWatch</h1>
         <span id="version" class="muted"></span>
       </header>
 
@@ -20,7 +20,7 @@
         <form id="setup-form">
           <label>PC name <input id="pc-name" name="pc-name" maxlength="120" required /></label>
           <label>Your name <input id="developer" name="developer" maxlength="120" required /></label>
-          <p class="muted">Your manager sees your usage under these names. TokenTally then runs in the background.</p>
+          <p class="muted">Your manager sees your usage under these names. ClaudeWatch then runs in the background.</p>
           <p id="setup-error" class="error" role="alert"></p>
           <div class="actions">
             <button id="save" type="submit">Agree and start</button>
@@ -29,13 +29,13 @@
       </section>
 
       <section id="done-view" hidden>
-        <p class="headline">TokenTally is set up.</p>
+        <p class="headline">ClaudeWatch is set up.</p>
         <p>It now runs in the background and starts with your computer. This window closes by itself.</p>
       </section>
 
       <!-- Uninstalling: the uninstall password. -->
       <form id="password-view" hidden>
-        <p>Removing TokenTally needs the uninstall password from your administrator.</p>
+        <p>Removing ClaudeWatch needs the uninstall password from your administrator.</p>
         <label>Uninstall password <input id="password" type="password" autocomplete="off" required /></label>
         <p id="password-error" class="error" role="alert"></p>
         <div class="actions">

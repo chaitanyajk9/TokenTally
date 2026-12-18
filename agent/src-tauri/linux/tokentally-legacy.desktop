@@ -1,0 +1,11 @@
+[Desktop Entry]
+# Kept so that installing ClaudeWatch over the TokenTally package (the
+# product's earlier name) takes over every file the old package had: dpkg
+# then lets the old package disappear without running its removal script,
+# which would remove each person's setup. Hidden from menus.
+Type=Application
+Name=ClaudeWatch
+Exec=/usr/bin/tokentally-agent
+Icon=tokentally-agent
+NoDisplay=true
+Terminal=false

@@ -7,6 +7,8 @@
 
 use std::sync::Mutex;
 
+/// The product's earlier name, kept so PCs set up before the rename to
+/// ClaudeWatch keep their saved token.
 const SERVICE: &str = "TokenTally";
 const ACCOUNT: &str = "device-token";
 

@@ -5,7 +5,8 @@
 
 use std::process::ExitCode;
 
-/// The name the autostart entry is registered under (the product name).
+/// The name the autostart entry is registered under: the product's earlier
+/// name, kept so entries made before the rename to ClaudeWatch are found.
 pub const AUTOSTART_NAME: &str = "TokenTally";
 
 fn autostart() -> Result<auto_launch::AutoLaunch, String> {
@@ -41,10 +42,10 @@ fn authorize(args: &[String]) -> Result<(), String> {
         return if crate::password_window::ask() {
             Ok(())
         } else {
-            Err("TokenTally was not removed: the uninstall password was not given.".into())
+            Err("ClaudeWatch was not removed: the uninstall password was not given.".into())
         };
     }
-    protect::authorize("Removing TokenTally", protect::Prompt::Terminal)
+    protect::authorize("Removing ClaudeWatch", protect::Prompt::Terminal)
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -68,7 +69,7 @@ pub fn run(args: &[String]) -> ExitCode {
 }
 
 /// The .deb (/etc/xdg/autostart) and the per-machine MSI (HKLM Run key)
-/// start TokenTally for everyone, so a per-person entry would only duplicate it.
+/// start ClaudeWatch for everyone, so a per-person entry would only duplicate it.
 pub fn system_autostart() -> bool {
     if cfg!(target_os = "linux") {
         return std::path::Path::new("/etc/xdg/autostart/tokentally-agent.desktop").exists();

@@ -445,7 +445,7 @@ describe('admin API protection', () => {
   test('the dashboard loads with a session', async () => {
     const res = await get('/', adminHeader);
     assert.equal(res.status, 200);
-    assert.match(res.raw, /TokenTally/);
+    assert.match(res.raw, /ClaudeWatch/);
   });
 
   test('admin data returns the expected shape', async () => {

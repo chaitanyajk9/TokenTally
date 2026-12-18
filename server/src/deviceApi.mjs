@@ -201,7 +201,7 @@ export async function handleRegister(ctx, req, res, kind = 'extension') {
   return sendJson(res, 200, {
     status: 'pending',
     serverDeviceId: deviceId,
-    message: 'Awaiting administrator approval on the TokenTally server.',
+    message: 'Awaiting administrator approval on the ClaudeWatch server.',
   });
 }
 

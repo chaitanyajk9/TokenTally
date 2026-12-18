@@ -1,7 +1,7 @@
-# Installing the TokenTally agent
+# Installing the ClaudeWatch agent
 
 The agent is a small program that runs on each developer PC. It reads the usage figures Claude
-Code writes on that PC and sends them to the company's TokenTally server. It never reads or sends
+Code writes on that PC and sends them to the company's ClaudeWatch server. It never reads or sends
 prompts, replies or code. [PRIVACY.md](PRIVACY.md) explains exactly what it records. Give that
 page to every developer.
 
@@ -12,6 +12,7 @@ installers (see [RELEASE.md](RELEASE.md)).
 
 - [Before you start](#before-you-start)
 - [Ubuntu](#ubuntu)
+- [Upgrading from TokenTally](#upgrading-from-tokentally)
 - [Windows](#windows)
 - [macOS](#macos)
 - [First run: the setup window](#first-run-the-setup-window)
@@ -28,16 +29,16 @@ installers (see [RELEASE.md](RELEASE.md)).
 
 | PC | File | Who it installs for |
 |---|---|---|
-| Ubuntu 22.04 or newer | `TokenTally_x.y.z_amd64.deb` | The whole machine (admin) |
-| Windows 10/11, one person | `TokenTally_x.y.z_x64-setup.exe` | The signed-in user, no admin needed |
-| Windows 10/11, managed | `TokenTally_x.y.z_x64_en-US.msi` | The whole machine (admin) |
+| Ubuntu 22.04 or newer | `claudewatch-app_x.y.z_amd64.deb` | The whole machine (admin) |
+| Windows 10/11, one person | `claudewatch-app_x.y.z_x64-setup.exe` | The signed-in user, no admin needed |
+| Windows 10/11, managed | `claudewatch-app_x.y.z_x64_en-US.msi` | The whole machine (admin) |
 
 - **Claude Code** should already be installed on the PC. If it is installed later, the agent
   notices on its own.
 - Tell the developer before you install, and give them [PRIVACY.md](PRIVACY.md). The agent also
   shows a notice the first time it starts.
 - **Developers should not be administrators of their PCs.** The uninstall password stops the
-  normal ways of removing TokenTally, but an administrator of a PC can always delete program files
+  normal ways of removing ClaudeWatch, but an administrator of a PC can always delete program files
   by hand. If that happens, the dashboard shows the PC as silent.
 
 ---
@@ -47,7 +48,7 @@ installers (see [RELEASE.md](RELEASE.md)).
 ### Install
 
 ```bash
-sudo apt install ./TokenTally_0.1.0_amd64.deb
+sudo apt install ./claudewatch-app_0.1.0_amd64.deb
 ```
 
 Use `./` so apt installs the file, not a package from the internet.
@@ -59,7 +60,7 @@ The package:
 - turns on **locked mode** if the installers were built with it (see
   [ADMIN-GUIDE.md](ADMIN-GUIDE.md#locked-mode)).
 
-The developer signs out and in again, or starts **TokenTally** from the app menu. The setup window
+The developer signs out and in again, or starts **ClaudeWatch** from the app menu. The setup window
 opens (see [First run](#first-run-the-setup-window)).
 
 ### Headless mode (servers, SSH-only machines)
@@ -72,7 +73,7 @@ tokentally-agent setup --pc-name build-box-1 --developer "Asha Patel"
 mkdir -p ~/.config/systemd/user
 cat > ~/.config/systemd/user/tokentally.service <<'EOF'
 [Unit]
-Description=TokenTally agent
+Description=ClaudeWatch agent
 
 [Service]
 ExecStart=/usr/bin/tokentally-agent --headless
@@ -96,8 +97,31 @@ PC by its fixed ID, so it does not appear twice.
 ### Update
 
 Ubuntu PCs do not update themselves, because installing a package needs an administrator. Install
-the new `.deb` the same way as the first one: `sudo apt install ./TokenTally_x.y.z_amd64.deb`.
+the new `.deb` the same way as the first one: `sudo apt install ./claudewatch-app_x.y.z_amd64.deb`.
 The names and history are kept, and no password is asked for an update.
+
+---
+
+## Upgrading from TokenTally
+
+ClaudeWatch was called TokenTally up to version 0.1.3. Install the new version over it; do **not**
+uninstall TokenTally first (that asks for the uninstall password and removes each person's setup).
+
+- **Ubuntu:** `sudo apt install ./claudewatch-app_x.y.z_amd64.deb`. The package is now called
+  `claude-watch`; it takes over the `token-tally` package, which disappears without asking for the
+  password and without touching anyone's setup.
+- **Windows `.msi`:** run the new `.msi`. It upgrades TokenTally in place and moves the program to
+  `C:\Program Files\ClaudeWatch`.
+- **Windows `.exe`:** run the new `.exe`. It takes over the per-user TokenTally install: it removes
+  TokenTally's program files, shortcuts and uninstall entry, but not its data, and installs to
+  `%LOCALAPPDATA%\ClaudeWatch`.
+- PCs that update themselves get the new version the usual way.
+
+Names, history, the pause hook and the server connection are kept: nobody sets anything up again.
+Some things keep the old name on purpose, so existing PCs carry on: the programs
+(`tokentally-agent`, `tokentally-hook`), the data folder (`~/.local/share/tokentally`,
+`%LOCALAPPDATA%\TokenTally`), the keychain entry, the start-at-login entry, and the `TT_` and
+`TOKENTALLY_` settings.
 
 ---
 
@@ -105,8 +129,8 @@ The names and history are kept, and no password is asked for an update.
 
 ### One PC: the `.exe` installer
 
-Double-click `TokenTally_x.y.z_x64-setup.exe`. It installs for the signed-in user only and needs
-no admin rights. It installs to `%LOCALAPPDATA%\TokenTally`. Let it start TokenTally at the end
+Double-click `claudewatch-app_x.y.z_x64-setup.exe`. It installs for the signed-in user only and needs
+no admin rights. It installs to `%LOCALAPPDATA%\ClaudeWatch`. Let it start ClaudeWatch at the end
 (or start it from the Start menu). The setup window opens.
 
 **SmartScreen:** if Windows says "Windows protected your PC", click **More info**, then
@@ -121,7 +145,7 @@ These PCs update themselves, quietly, about every 6 hours once a new version is 
 
 ### Many PCs: the `.msi` (Group Policy, Intune, or by hand)
 
-The `.msi` installs for the whole machine, to `C:\Program Files\TokenTally`, and needs admin
+The `.msi` installs for the whole machine, to `C:\Program Files\ClaudeWatch`, and needs admin
 rights. Standard users cannot change or delete it. It:
 
 - starts the agent for **every user** at sign-in (a machine-wide Run entry);
@@ -130,7 +154,7 @@ rights. Standard users cannot change or delete it. It:
 Silent install from an administrator prompt:
 
 ```bat
-msiexec /i TokenTally_0.1.0_x64_en-US.msi /qn /l*v "%TEMP%\tokentally-install.log"
+msiexec /i claudewatch-app_0.1.0_x64_en-US.msi /qn /l*v "%TEMP%\tokentally-install.log"
 ```
 
 - **Intune:** add it as a *Line-of-business app* (upload the `.msi`), assign it to the device
@@ -162,7 +186,7 @@ The first time the agent starts for a person, it shows one window with:
 3. **Your name.** This is the person who uses this PC. Use the same spelling on every PC that
    person uses, so their usage adds up under one name.
 
-They click **Agree and start**. The window says "TokenTally is set up" and closes by itself after a
+They click **Agree and start**. The window says "ClaudeWatch is set up" and closes by itself after a
 few seconds. From then on there is nothing to see: the agent registers with the server, adds its
 pause hook to Claude Code's settings, reports usage within about a minute of each reply, and starts
 at every login.
@@ -207,8 +231,8 @@ Where the program is:
 | | |
 |---|---|
 | Ubuntu | `/usr/bin/tokentally-agent` (on the PATH) |
-| Windows `.exe` install | `%LOCALAPPDATA%\TokenTally\tokentally-agent.exe` |
-| Windows `.msi` install | `C:\Program Files\TokenTally\tokentally-agent.exe` |
+| Windows `.exe` install | `%LOCALAPPDATA%\ClaudeWatch\tokentally-agent.exe` |
+| Windows `.msi` install | `C:\Program Files\ClaudeWatch\tokentally-agent.exe` |
 
 ---
 
@@ -223,15 +247,15 @@ that was already sent stays on the server. An admin can block the PC on the dash
 **Ubuntu** (in a terminal, as an administrator):
 
 ```bash
-sudo apt remove token-tally
+sudo apt remove claude-watch
 ```
 
-It asks `TokenTally uninstall password:`. A wrong password, or none, stops the removal, and the
+It asks `ClaudeWatch uninstall password:`. A wrong password, or none, stops the removal, and the
 package stays installed. Removing from a graphical app store fails for the same reason, because
 it cannot ask. For a script:
 
 ```bash
-sudo TOKENTALLY_UNINSTALL_PASSWORD='the-password' apt-get -y remove token-tally
+sudo TOKENTALLY_UNINSTALL_PASSWORD='the-password' apt-get -y remove claude-watch
 ```
 
 If apt says the package is not found, ask dpkg for the name: `dpkg -S /usr/bin/tokentally-agent`.
@@ -239,16 +263,16 @@ The removal cleans up for every user on the PC, and also turns off locked mode.
 
 **Windows**
 
-Go to **Settings → Apps → Installed apps → TokenTally → Uninstall**. A small TokenTally window
+Go to **Settings → Apps → Installed apps → ClaudeWatch → Uninstall**. A small ClaudeWatch window
 asks for the uninstall password. **Cancel**, or closing it, stops the uninstall before anything is
 removed. Silent removal:
 
 ```bat
 :: the .msi, from an administrator prompt
-msiexec /x TokenTally_0.1.0_x64_en-US.msi /qn UNINSTALLPASSWORD=the-password
+msiexec /x claudewatch-app_0.1.0_x64_en-US.msi /qn UNINSTALLPASSWORD=the-password
 
 :: the per-user .exe
-"%LOCALAPPDATA%\TokenTally\uninstall.exe" /S /PASSWORD=the-password
+"%LOCALAPPDATA%\ClaudeWatch\uninstall.exe" /S /PASSWORD=the-password
 ```
 
 The `.msi` uninstall also turns off locked mode.

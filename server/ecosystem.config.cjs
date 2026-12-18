@@ -1,4 +1,4 @@
-// PM2 configuration for the TokenTally server.
+// PM2 configuration for the ClaudeWatch server.
 //
 //   pm2 start ecosystem.config.cjs     start (or: pm2 restart tokentally)
 //   pm2 save && pm2 startup            start again after a reboot

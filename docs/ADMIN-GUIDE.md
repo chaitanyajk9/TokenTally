@@ -1,6 +1,6 @@
-# TokenTally admin guide
+# ClaudeWatch admin guide
 
-This guide is for the people who run TokenTally: who sign in to the dashboard, pause developers,
+This guide is for the people who run ClaudeWatch: who sign in to the dashboard, pause developers,
 and look after the PCs. To set it up, see [DEPLOY-SERVER.md](DEPLOY-SERVER.md) and
 [INSTALL-AGENT.md](INSTALL-AGENT.md).
 
@@ -14,7 +14,7 @@ and look after the PCs. To set it up, see [DEPLOY-SERVER.md](DEPLOY-SERVER.md) a
 - [Fail open, fail closed](#fail-open-fail-closed)
 - [Locked mode](#locked-mode)
 - [The uninstall password](#the-uninstall-password)
-- [Moving from the ClaudeWatch extension](#moving-from-the-claudewatch-extension)
+- [Moving from the ClaudeWatch VS Code extension](#moving-from-the-claudewatch-vs-code-extension)
 - [The audit log](#the-audit-log)
 
 ---
@@ -64,16 +64,16 @@ and the viewer password are not touched.
 | **Audit** | Every admin action and its result |
 | **Settings** (admin) | Change the admin password; turn the viewer login on, change it or turn it off |
 
-TokenTally records the name of the project each chat works in (the git repository's folder
+ClaudeWatch records the name of the project each chat works in (the git repository's folder
 name, shown on the Live page), but not folder paths or git branches.
 
 ---
 
 ## What the numbers mean
 
-TokenTally shows **tokens recorded**: the token counts Claude Code wrote on each PC, added up.
+ClaudeWatch shows **tokens recorded**: the token counts Claude Code wrote on each PC, added up.
 It is **not** your plan's quota or limit. Anthropic does not publish how quota is worked out,
-and it may count things differently. Use TokenTally to compare people, PCs and weeks with
+and it may count things differently. Use ClaudeWatch to compare people, PCs and weeks with
 each other, not to predict when a limit will be reached.
 
 The four token types are:
@@ -109,7 +109,7 @@ pause, click **Resume**. That also takes effect within about a minute.
 
 - The pause is per **developer name**, so it covers every PC registered under that name.
   Spelling counts, but upper and lower case don't.
-- It works only on PCs running the **TokenTally agent**. PCs that still run the old ClaudeWatch
+- It works only on PCs running the **ClaudeWatch agent**. PCs that still run the old ClaudeWatch
   extension cannot be paused. The Team page marks them.
 - If a PC is switched off, it picks up the pause when it next starts.
 - The pause works through a hook in Claude Code's settings. A developer could remove it, but
@@ -140,9 +140,9 @@ someone leaves.
 
 On the PC, the agent runs Claude Code's own `claude auth logout`, and then deletes Claude Code's
 saved sign-in (`~/.claude/.credentials.json`, or the macOS Keychain item). The developer must
-sign in to Claude Code again to use it. TokenTally keeps running.
+sign in to Claude Code again to use it. ClaudeWatch keeps running.
 
-TokenTally **never** reads, copies or sends anyone's Claude sign-in. It can only delete it on that
+ClaudeWatch **never** reads, copies or sends anyone's Claude sign-in. It can only delete it on that
 PC, when you ask. If the PC is switched off, the log out happens when it next starts.
 
 A log out does not stop someone signing in again. To keep someone out, **pause** them as well.
@@ -177,7 +177,7 @@ shows only those, and PCs waiting for approval. The problems are:
 | Pause hook could not be installed | The agent cannot write Claude Code's settings file, usually because the file is broken. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#hook-removed-or-could-not-be-installed). |
 | N events lost (queue full) | The PC was offline so long that its backlog filled up, and the oldest reports were dropped. |
 | N events waiting to be sent | The PC is collecting but cannot send. Check its connection to the server. |
-| Paused, but this PC runs the old extension | Install the TokenTally agent on that PC. |
+| Paused, but this PC runs the old extension | Install the ClaudeWatch agent on that PC. |
 | Pause / Resume not applied on this PC | The PC reported in but did not pick up the change. Check its version, and that it can reach the server. |
 | Paused, but Claude Code was still used on this PC after the pause | The pause is not working there. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-pause-is-not-applied-or-someone-is-blocked-by-mistake). |
 | Last log out failed | The detail is on the Audit page. Try again, or sign out by hand on the PC. |
@@ -231,7 +231,7 @@ developers first.
 The installers have an **uninstall password** built in (the `TT_UNINSTALL_PASSWORD` secret, see
 [RELEASE.md](RELEASE.md)). Only a salted hash of it is inside the program. It is needed to:
 
-- uninstall TokenTally: `apt remove` on Ubuntu, and **Uninstall** in Windows settings, for both
+- uninstall ClaudeWatch: `apt remove` on Ubuntu, and **Uninstall** in Windows settings, for both
   the `.exe` and the `.msi` (see [INSTALL-AGENT.md](INSTALL-AGENT.md#uninstalling));
 - take the pause hook out (`tokentally-agent remove-hook`);
 - change the PC or developer name after setup. Otherwise a paused developer could rename
@@ -245,17 +245,17 @@ get the new version.
 
 **What it can't do:** an administrator of a PC can always delete program files by hand, and a
 person can delete their own folder under the per-user Windows `.exe`. The protection is only as
-strong as the PC's user accounts, so developers should be standard users. If TokenTally is removed
+strong as the PC's user accounts, so developers should be standard users. If ClaudeWatch is removed
 anyway, the PC stops reporting and the **Team** page shows it as silent after two working days.
 
 ---
 
-## Moving from the ClaudeWatch extension
+## Moving from the ClaudeWatch VS Code extension
 
-TokenTally replaces the ClaudeWatch VS Code extension. The old extensions keep working against
-the TokenTally server, so you can switch one PC at a time.
+The ClaudeWatch app replaces the ClaudeWatch VS Code extension. The old extensions keep working against
+the ClaudeWatch server, so you can switch one PC at a time.
 
-1. **Move the server.** Import the old database and run TokenTally on the same address and port
+1. **Move the server.** Import the old database and run ClaudeWatch on the same address and port
    (see [DEPLOY-SERVER.md](DEPLOY-SERVER.md#importing-the-old-claudewatch-database)). Nothing
    changes on the PCs, and all old history is kept.
 2. **Install the agent** on each PC (see [INSTALL-AGENT.md](INSTALL-AGENT.md)). Use the same
@@ -272,7 +272,7 @@ the TokenTally server, so you can switch one PC at a time.
    reporting, so they stop being flagged.
 
 **Old history missing after installing the agent?** Claude Code keeps a chat's transcript for 30
-days, so an agent installed on a PC that had ClaudeWatch only finds the last month. If the server
+days, so an agent installed on a PC that had the ClaudeWatch VS Code extension only finds the last month. If the server
 was not moved with the plain import, add the older months with the merge (see
 [DEPLOY-SERVER.md](DEPLOY-SERVER.md#adding-the-old-history-to-a-server-already-in-use)).
 

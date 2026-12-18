@@ -331,10 +331,10 @@ pub fn repair_now() -> Result<String, String> {
     );
     let changed = settings.install(&entry)?;
     Ok(if changed {
-        format!("Added TokenTally's hook to {}.", settings.path.display())
+        format!("Added ClaudeWatch's hook to {}.", settings.path.display())
     } else {
         format!(
-            "TokenTally's hook is in place in {}.",
+            "ClaudeWatch's hook is in place in {}.",
             settings.path.display()
         )
     })
@@ -348,7 +348,7 @@ pub fn remove_now() -> Result<String, String> {
     );
     let removed = settings.uninstall()?;
     Ok(format!(
-        "Removed {removed} TokenTally hook entr{} from {}.",
+        "Removed {removed} ClaudeWatch hook entr{} from {}.",
         if removed == 1 { "y" } else { "ies" },
         settings.path.display()
     ))

@@ -4,7 +4,7 @@
 //! merge with, and are not removed by, user and project settings, and a
 //! user's `disableAllHooks` does not disable them).
 //!
-//! TokenTally writes its own drop-in file, `managed-settings.d/tokentally.json`,
+//! ClaudeWatch writes its own drop-in file, `managed-settings.d/tokentally.json`,
 //! next to `managed-settings.json`, so a company's existing managed settings
 //! are never touched. Claude Code reads every `*.json` there and ignores
 //! hidden files, so the atomic write's hidden temporary file is never read
@@ -32,7 +32,7 @@ pub fn managed_dir() -> PathBuf {
     }
 }
 
-/// TokenTally's drop-in file.
+/// ClaudeWatch's drop-in file.
 pub fn dropin_path() -> PathBuf {
     managed_dir().join("managed-settings.d").join(FILE_NAME)
 }
@@ -49,7 +49,7 @@ pub fn dropin_contents(hook_program: &Path, hooks_only: bool) -> Value {
     settings
 }
 
-/// Whether the drop-in at `path` holds a TokenTally hook.
+/// Whether the drop-in at `path` holds a ClaudeWatch hook.
 pub fn holds_our_hook(path: &Path) -> bool {
     let Some(value) = crate::fsutil::read_json::<Value>(path) else {
         return false;
@@ -93,14 +93,14 @@ pub fn write_dropin(path: &Path, contents: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the drop-in at `path` if it is TokenTally's.
+/// Removes the drop-in at `path` if it is ClaudeWatch's.
 pub fn remove_dropin(path: &Path) -> Result<bool, String> {
     if !path.exists() {
         return Ok(false);
     }
     if !holds_our_hook(path) {
         return Err(format!(
-            "{} is not TokenTally's; left alone",
+            "{} is not ClaudeWatch's; left alone",
             path.display()
         ));
     }

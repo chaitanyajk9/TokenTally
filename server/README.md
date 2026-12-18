@@ -1,6 +1,6 @@
-# TokenTally server
+# ClaudeWatch server
 
-Collects Claude Code usage metadata from the TokenTally agents (and the older ClaudeWatch VS Code
+Collects Claude Code usage metadata from the ClaudeWatch agents (and the older ClaudeWatch VS Code
 extension) and serves the dashboard.
 
 - **No npm dependencies.** Node's built-in `http` and `node:sqlite` only.
@@ -27,8 +27,8 @@ repository root.
 | `npm start` | Runs the server |
 | `npm run dev` | Runs it and restarts on file changes |
 | `npm test` | Runs the tests |
-| `npm run import -- /path/claudewatch.db [--to target.db]` | Imports a ClaudeWatch database into a new server |
-| `npm run import -- /path/claudewatch.db --merge [--dry-run] [--rename "A=B"]` | Adds a ClaudeWatch history to a server in use |
+| `npm run import -- /path/claudewatch.db [--to target.db]` | Imports an old ClaudeWatch database into a new server |
+| `npm run import -- /path/claudewatch.db --merge [--dry-run] [--rename "A=B"]` | Adds an old ClaudeWatch history to a server in use |
 | `npm run init-db` | Creates or upgrades the database, then exits |
 
 ## Layout
@@ -45,7 +45,7 @@ repository root.
 | `src/queries.mjs`, `src/metrics.mjs` | Reports |
 | `src/backup.mjs` | Daily backups |
 | `public/` | The dashboard (plain HTML, CSS and JavaScript) |
-| `scripts/import.mjs`, `scripts/merge.mjs` | ClaudeWatch import and merge |
+| `scripts/import.mjs`, `scripts/merge.mjs` | Import and merge of an old ClaudeWatch database |
 | `tests/` | `node:test` suites |
 
 How it fits together: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).

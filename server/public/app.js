@@ -1,5 +1,5 @@
 /*
- * TokenTally dashboard.
+ * ClaudeWatch dashboard.
  *
  * Plain DOM, no framework and no build step, so the server stays dependency
  * free and the page can be read and modified in place on the host machine.
@@ -1173,7 +1173,7 @@ const HOOK_LABELS = {
 };
 
 function hookPill(pc) {
-  if (pc.clientKind !== 'agent') return el('span', { class: 'muted', text: 'Old extension' });
+  if (pc.clientKind !== 'agent') return el('span', { class: 'muted', text: 'Old VS Code extension' });
   const [text, tone] = HOOK_LABELS[pc.hookStatus] ?? [DASH, null];
   return tone ? el('span', { class: `pill ${tone}`, text }) : el('span', { class: 'muted', text });
 }
@@ -1185,7 +1185,7 @@ const PAUSE_STATES = {
   offline: ['Pause not delivered yet', 'warn'],
   'not-applied': ['Pause not applied', 'err'],
   used: ['Still used while paused', 'err'],
-  extension: ['Cannot pause (old extension)', 'err'],
+  extension: ['Cannot pause (old VS Code extension)', 'err'],
 };
 
 function pauseLine(pc) {
@@ -1282,12 +1282,12 @@ function logoutButton(pc) {
     class: 'btn small secondary',
     type: 'button',
     disabled: !pc.canLogOut || admin.team.busy,
-    title: pc.canLogOut ? 'Remove Claude Code’s saved login on this PC' : 'Only approved PCs running the TokenTally agent can be logged out.',
+    title: pc.canLogOut ? 'Remove Claude Code’s saved login on this PC' : 'Only approved PCs running the ClaudeWatch agent can be logged out.',
     text: 'Log out',
     onclick: () => {
       if (
         window.confirm(
-          `Log Claude Code out on ${pc.pcName}?\n\n${pc.developer || 'The developer'} will have to log in to Claude Code again. TokenTally keeps running.`,
+          `Log Claude Code out on ${pc.pcName}?\n\n${pc.developer || 'The developer'} will have to log in to Claude Code again. ClaudeWatch keeps running.`,
         )
       ) {
         deviceAction(pc, 'logout', `Log out sent to ${pc.pcName}. The result appears in the audit log.`);
@@ -1333,7 +1333,7 @@ function pcRows(pc, use) {
   const where = pcState(pc, use);
   const blocked = isBlocked(pc);
   const system = [osName(pc.platform), pc.osRelease].filter(Boolean).join(' ');
-  const client = pc.clientKind === 'agent' ? `TokenTally ${pc.version ?? DASH}` : `Old extension ${pc.version ?? ''}`.trim();
+  const client = pc.clientKind === 'agent' ? `ClaudeWatch ${pc.version ?? DASH}` : `Old VS Code extension ${pc.version ?? ''}`.trim();
   const notes = [
     ...pc.problems.map((text) => el('li', { class: 'problem', text })),
     // "Waiting for approval" is already a label beside the PC's name.
@@ -1401,7 +1401,7 @@ function pcTable(pcs, usage) {
           el('th', { text: 'PC' }),
           el('th', { text: 'System' }),
           el('th', { text: 'Pause hook', title: 'The check that blocks prompts while a developer is paused' }),
-          el('th', { text: 'Claude login', title: 'Claude Code has a saved login on this PC (TokenTally never reads it)' }),
+          el('th', { text: 'Claude login', title: 'Claude Code has a saved login on this PC (ClaudeWatch never reads it)' }),
           el('th', { class: 'num', text: 'Waiting', title: 'Usage events not yet delivered to the server' }),
           el('th', { class: 'num', text: 'Tokens' }),
           el('th', { class: 'num', text: 'Sessions' }),
@@ -1608,7 +1608,7 @@ function renderTeam(data) {
 
   const body =
     groups.length === 0
-      ? empty('No one yet', 'Developers and their PCs appear here once TokenTally is installed and set up.')
+      ? empty('No one yet', 'Developers and their PCs appear here once ClaudeWatch is installed and set up.')
       : el('div', { class: 'team-list' }, [
           ...groups.map((g) => teamCard(g, usage)),
           el('div', { id: 'team-none', class: 'empty', hidden: true }, [
@@ -1618,8 +1618,8 @@ function renderTeam(data) {
         ]);
 
   const hint = isAdmin()
-    ? 'Everyone with TokenTally, their PCs and their health. Pause stops Claude Code accepting new prompts on all of a developer’s PCs within about a minute; a PC that cannot reach the server keeps working. Log out removes Claude Code’s saved login on one PC. Every action is in the audit log.'
-    : 'Everyone with TokenTally, their PCs and their health. Tokens are all-time totals per PC.';
+    ? 'Everyone with ClaudeWatch, their PCs and their health. Pause stops Claude Code accepting new prompts on all of a developer’s PCs within about a minute; a PC that cannot reach the server keeps working. Log out removes Claude Code’s saved login on one PC. Every action is in the audit log.'
+    : 'Everyone with ClaudeWatch, their PCs and their health. Tokens are all-time totals per PC.';
 
   // The filter is applied once the page is in the document.
   queueMicrotask(applyTeamFilter);

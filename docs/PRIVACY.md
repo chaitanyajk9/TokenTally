@@ -1,17 +1,17 @@
-# TokenTally and your privacy
+# ClaudeWatch and your privacy
 
-This page is for developers whose PC runs TokenTally. It says exactly what
-TokenTally records, what it never touches, and what your company can do with
+This page is for developers whose PC runs ClaudeWatch. It says exactly what
+ClaudeWatch records, what it never touches, and what your company can do with
 it.
 
-## What TokenTally is
+## What ClaudeWatch is
 
-TokenTally is a small program that runs in the background on your PC. It
+ClaudeWatch is a small program that runs in the background on your PC. It
 shows this notice once, when it is set up, and has no window after that. It
-reads **numbers about your Claude Code usage** and sends them to your company's own TokenTally server. Your
+reads **numbers about your Claude Code usage** and sends them to your company's own ClaudeWatch server. Your
 manager sees them there on a dashboard.
 
-TokenTally is company software. It starts with your computer, and only your
+ClaudeWatch is company software. It starts with your computer, and only your
 company's administrator can remove it or switch off its pause: that needs an
 uninstall password.
 
@@ -38,7 +38,7 @@ About the PC:
 
 - the PC name and your name, as entered at setup
 - the operating system and its version
-- the TokenTally version
+- the ClaudeWatch version
 - whether Claude Code is logged in (yes or no only, see below)
 - whether the pause hook is in place
 - how many usage reports are waiting to be sent
@@ -56,11 +56,11 @@ times above.
 - **Tool use**: commands Claude ran, files it read or edited, search
   results, and anything a tool returned.
 - **Chat titles and summaries.**
-- **Your Claude login.** TokenTally never opens, reads, copies or sends it.
+- **Your Claude login.** ClaudeWatch never opens, reads, copies or sends it.
   For "logged in yes/no" it checks only whether the credential is there.
 - Anything outside Claude Code.
 
-TokenTally's reader is built so that it only ever picks the fields in the
+ClaudeWatch's reader is built so that it only ever picks the fields in the
 first table out of Claude Code's files; everything else on a line is skipped
 unread. An automated test feeds it transcripts full of secret-looking text
 and checks that none of it reaches the data sent to the server, the agent's
@@ -68,9 +68,9 @@ own files, or the server's data export.
 
 ## Where the data goes
 
-Only to your company's TokenTally server, at the address built into the
-installer. Nothing goes to the makers of TokenTally or to any other company.
-On your PC, TokenTally keeps:
+Only to your company's ClaudeWatch server, at the address built into the
+installer. Nothing goes to the makers of ClaudeWatch or to any other company.
+On your PC, ClaudeWatch keeps:
 
 - its state and a queue of reports not yet sent, in
   - Ubuntu: `~/.local/share/tokentally`
@@ -87,29 +87,29 @@ On your PC, TokenTally keeps:
 | See your usage | Your manager sees the figures above, per day, PC and chat. Ask your manager if you want to see your own. |
 | **Pause** you | Claude Code shows "Paused by your manager." and the manager's message instead of sending new prompts, on all your PCs, within about a minute. Nothing else is blocked. |
 | **Resume** you | Claude Code works again within about a minute. |
-| **Log out** a PC | TokenTally runs `claude auth logout` on that PC, and deletes the saved Claude Code login if one is left. You log in again to continue. The login is deleted, never read or sent. |
+| **Log out** a PC | ClaudeWatch runs `claude auth logout` on that PC, and deletes the saved Claude Code login if one is left. You log in again to continue. The login is deleted, never read or sent. |
 
 Every pause, resume and log out is written to an audit log, with who did it
 and when.
 
 ### How the pause works
 
-TokenTally adds one entry to Claude Code's `settings.json`: a
+ClaudeWatch adds one entry to Claude Code's `settings.json`: a
 `UserPromptSubmit` hook. Before each prompt, Claude Code runs a small
-TokenTally program. That program:
+ClaudeWatch program. That program:
 
 - **does not read your prompt.** Claude Code passes the prompt to it, and it
   ignores it;
 - reads one small file, `policy.json`, which says whether you are paused;
 - answers within milliseconds, without using the network.
 
-If TokenTally has not heard from the server for a long time (72 hours by
+If ClaudeWatch has not heard from the server for a long time (72 hours by
 default), the hook lets prompts through. This is called "fail open", and it
-means an outage never stops you working. Your company can build TokenTally
+means an outage never stops you working. Your company can build ClaudeWatch
 to "fail closed" instead. All your other settings and hooks are left
 untouched.
 
-If you remove the entry, TokenTally puts it back within a minute and the
+If you remove the entry, ClaudeWatch puts it back within a minute and the
 dashboard records that it was removed. In **locked mode**, which some
 companies use, the hook is in Claude Code's managed (system) settings, where
 it cannot be removed.
@@ -122,12 +122,12 @@ long chat are *cache reads*: Claude re-reads the conversation for every
 reply. So a long chat counts many tokens per reply, even when the replies
 are short.
 
-## Seeing what TokenTally is doing
+## Seeing what ClaudeWatch is doing
 
 - In a terminal, `tokentally-agent status` shows the status ("Recording",
   "Paused by manager", "Can't reach server"), today's tokens and the last
   report.
-- This page, and the notice shown when TokenTally was set up, list what is
+- This page, and the notice shown when ClaudeWatch was set up, list what is
   recorded.
 - The log (counts and errors only, never content) is in the `logs` folder
   of the data folder listed above.

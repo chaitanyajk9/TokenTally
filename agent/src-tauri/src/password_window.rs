@@ -54,7 +54,7 @@ pub fn ask() -> bool {
                 .cloned()
                 .ok_or("no window configuration")?;
             let window = WebviewWindowBuilder::from_config(&handle, &config)?
-                .title("Uninstall TokenTally")
+                .title("Uninstall ClaudeWatch")
                 .inner_size(440.0, 340.0)
                 .always_on_top(true)
                 .build()?;

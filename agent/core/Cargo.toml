@@ -1,6 +1,6 @@
 [package]
 name = "tokentally-core"
-description = "TokenTally agent core: collector, sync, hooks and policy (no UI dependencies)"
+description = "ClaudeWatch agent core: collector, sync, hooks and policy (no UI dependencies)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

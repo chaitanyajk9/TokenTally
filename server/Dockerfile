@@ -1,4 +1,4 @@
-# TokenTally server. No npm dependencies: the image is Node plus our files.
+# ClaudeWatch server. No npm dependencies: the image is Node plus our files.
 #   docker run -d -p 3000:3000 -v tokentally:/data ghcr.io/<owner>/tokentally-server
 # Then open the dashboard and set the admin password (setup code: docker logs).
 FROM node:24-alpine

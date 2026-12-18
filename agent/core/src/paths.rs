@@ -24,6 +24,8 @@ pub fn data_dir() -> PathBuf {
     } else {
         dirs::data_dir()
     };
+    // The product's earlier name, kept so PCs set up before the rename to
+    // ClaudeWatch keep their data.
     let name = if cfg!(target_os = "linux") {
         "tokentally"
     } else {
