@@ -30,9 +30,7 @@
     "targets": [
       "deb",
       "msi",
-      "nsis",
-      "app",
-      "dmg"
+      "nsis"
     ],
     "category": "DeveloperTool",
     "shortDescription": "Records Claude Code usage metadata for your team",

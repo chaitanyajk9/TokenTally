@@ -35,7 +35,7 @@ limit or what is left of it.
 └──────────────────────────────────────────┘
 ```
 
-- **Agent** ([agent/](agent/)): a background app for Ubuntu and Windows (and macOS),
+- **Agent** ([agent/](agent/)): a background app for Ubuntu and Windows,
   built with Tauri and Rust. It reads token counts from Claude Code's local
   transcript files and sends them to the server. It also keeps a Claude Code
   `UserPromptSubmit` hook in place, which blocks new prompts while the
@@ -45,7 +45,7 @@ limit or what is left of it.
   dashboard. The pages are Live, Usage, Projects, Developers, PCs, Controls
   and Audit.
 - **Releases** ([.github/workflows/](.github/workflows/)): pushing a tag
-  builds the installers (`.deb`, `.msi`, `.exe`, `.dmg`), a server tarball
+  builds the installers (`.deb`, `.msi`, `.exe`), a server tarball
   and a Docker image.
 
 ## Quick start

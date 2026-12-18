@@ -18,6 +18,8 @@ All notable changes are listed here. Versions follow semantic versioning.
 - Only the per-user Windows `.exe` (and macOS) update themselves, quietly.
   The `.deb` and the per-machine `.msi` are updated by installing the new
   package. `TT_ALLOW_QUIT` is removed.
+- No macOS build: the release makes the Ubuntu `.deb` and the Windows
+  `.msi` and `.exe` only.
 
 - M7: documentation. Step-by-step guides for deploying the server (Ubuntu
   with systemd, Docker, Windows Server, macOS, HTTPS, backups, import),

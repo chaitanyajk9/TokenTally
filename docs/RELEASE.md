@@ -1,7 +1,7 @@
 # Making a release
 
 A release is built by GitHub Actions when you push a version tag. The workflow builds the
-installers for Ubuntu, Windows and macOS, and a server tarball. It attaches them to a **draft**
+installers for Ubuntu and Windows, and a server tarball. It attaches them to a **draft**
 release, so nothing reaches anyone until you publish it.
 
 - [One-time setup](#one-time-setup)
@@ -45,11 +45,8 @@ Under **Settings → Secrets and variables → Actions → Secrets**.
 | `TT_ENROLLMENT_TOKEN` | Shared secret new PCs send when they register. Set the same value as `TT_ENROLLMENT_TOKEN` on the server. |
 | `TAURI_SIGNING_PRIVATE_KEY` | Signs update packages (step 4). Without it, PCs never update themselves. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Password for that key |
-| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` | Sign the macOS app with a Developer ID certificate (base64 `.p12`) |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Notarise the macOS app (`APPLE_PASSWORD` is an app-specific password) |
 
-Without the Apple secrets, the macOS app works but people must allow it by hand the first time
-(see [INSTALL-AGENT.md](INSTALL-AGENT.md#macos)). Windows code signing is not set up. Without it,
+There is no macOS build (the office has no Macs). Windows code signing is not set up. Without it,
 SmartScreen warns the first time.
 
 ### 4. Create the update key (once)
@@ -107,8 +104,7 @@ draft `v0.2.0` with:
 | `TokenTally_0.2.0_amd64.deb` | Ubuntu installer |
 | `TokenTally_0.2.0_x64-setup.exe` | Windows, per user |
 | `TokenTally_0.2.0_x64_en-US.msi` | Windows, whole machine |
-| `TokenTally_0.2.0_universal.dmg` | macOS |
-| `*.sig`, `TokenTally_0.2.0_universal.app.tar.gz` | Update packages and their signatures |
+| `*.sig` | Signatures of the update packages |
 | `latest.json` | The update manifest the agents read |
 | `tokentally-server-0.2.0.tar.gz` | The server |
 | `SHA256SUMS` | Checksums of everything above |

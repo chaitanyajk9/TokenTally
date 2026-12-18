@@ -147,8 +147,7 @@ Each person sees the setup window the first time they sign in.
 
 ## macOS
 
-This setup has no Macs. The release still builds a `.dmg`, but a Mac app can be dragged to the
-Bin without any password, so the uninstall protection does not apply there.
+This setup has no Macs, so the release builds no macOS installer.
 
 ---
 

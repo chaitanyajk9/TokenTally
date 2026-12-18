@@ -8,9 +8,8 @@ name: Release
 #   TT_SERVER_URL (required), TT_UPDATER_PUBKEY, TT_FAIL_CLOSED, TT_LOCKED_MODE,
 #   TT_LOCKED_HOOKS_ONLY, TT_POLICY_MAX_AGE_HOURS
 # Repository SECRETS: TT_UNINSTALL_PASSWORD (required); optional:
-#   TT_ENROLLMENT_TOKEN, TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
-#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
-#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+#   TT_ENROLLMENT_TOKEN, TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+# Installers: Ubuntu (.deb) and Windows (.msi, .exe). No macOS build.
 
 on:
   push:
@@ -95,10 +94,6 @@ jobs:
             os: windows-latest
             bundles: msi,nsis
             target: ""
-          - name: macOS
-            os: macos-latest
-            bundles: app,dmg
-            target: universal-apple-darwin
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -125,7 +120,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -146,18 +140,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p agent/src-tauri/binaries
-          if [ "$RUNNER_OS" = macOS ]; then
-            for t in aarch64-apple-darwin x86_64-apple-darwin; do
-              cargo build --release --locked -p tokentally-core --bin tokentally-hook --target "$t"
-            done
-            lipo -create -output agent/src-tauri/binaries/tokentally-hook-universal-apple-darwin \
-              target/aarch64-apple-darwin/release/tokentally-hook target/x86_64-apple-darwin/release/tokentally-hook
-          else
-            triple=$(rustc -vV | sed -n 's/^host: //p')
-            ext=""; if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
-            cargo build --release --locked -p tokentally-core --bin tokentally-hook
-            cp "target/release/tokentally-hook$ext" "agent/src-tauri/binaries/tokentally-hook-$triple$ext"
-          fi
+          triple=$(rustc -vV | sed -n 's/^host: //p')
+          ext=""; if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          cargo build --release --locked -p tokentally-core --bin tokentally-hook
+          cp "target/release/tokentally-hook$ext" "agent/src-tauri/binaries/tokentally-hook-$triple$ext"
 
       - name: Build the installers
         shell: bash
@@ -169,12 +155,6 @@ jobs:
           TT_UNINSTALL_PASSWORD: ${{ secrets.TT_UNINSTALL_PASSWORD }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           args=(--bundles "${{ matrix.bundles }}" --ci)
           if [ -n "${{ matrix.target }}" ]; then args+=(--target "${{ matrix.target }}"); fi
@@ -187,8 +167,6 @@ jobs:
           fi
           config=$(node -e 'console.log(JSON.stringify({bundle:{externalBin:["binaries/tokentally-hook"],createUpdaterArtifacts:process.argv[1]==="true"}}))' "$updater")
           args+=(--config "$config")
-          # Unsigned macOS builds: let the bundler skip signing cleanly.
-          if [ "$RUNNER_OS" = macOS ] && [ -z "$APPLE_CERTIFICATE" ]; then unset APPLE_SIGNING_IDENTITY; fi
           npm run tauri -- build "${args[@]}"
 
       - name: Collect the files
@@ -207,14 +185,6 @@ jobs:
               cp "$bundle"/msi/*.msi dist/
               cp "$bundle"/nsis/*-setup.exe dist/
               cp "$bundle"/msi/*.msi.sig "$bundle"/nsis/*-setup.exe.sig dist/ 2>/dev/null || true ;;
-            macOS)
-              cp "$bundle"/dmg/*.dmg dist/
-              # A versioned name, so publishing a new release never swaps the
-              # package under an older manifest.
-              if [ -f "$bundle/macos/TokenTally.app.tar.gz" ]; then
-                cp "$bundle/macos/TokenTally.app.tar.gz" "dist/TokenTally_${version}_universal.app.tar.gz"
-                cp "$bundle/macos/TokenTally.app.tar.gz.sig" "dist/TokenTally_${version}_universal.app.tar.gz.sig"
-              fi ;;
           esac
           ls -l dist
 
