@@ -7,6 +7,7 @@ Pick **one** of the ways below. Ubuntu with systemd is the recommended way.
 
 - [Before you start](#before-you-start)
 - [Ubuntu with systemd (recommended)](#ubuntu-with-systemd-recommended)
+- [Ubuntu with PM2](#ubuntu-with-pm2)
 - [Docker and Docker Compose](#docker-and-docker-compose)
 - [Windows Server (NSSM service)](#windows-server-nssm-service)
 - [macOS (launchd)](#macos-launchd)
@@ -177,6 +178,52 @@ sudo journalctl -u tokentally --since today # today only
 ```
 
 The log shows start-up, sign-ins, backups and errors. It never contains passwords or tokens.
+
+---
+
+## Ubuntu with PM2
+
+Use this if the machine already runs Node.js programs with PM2. `server/ecosystem.config.cjs`
+is ready to use; it reads the settings from `server.env` next to it.
+
+1. Check Node.js (22.13 or newer) and install PM2:
+
+   ```bash
+   node --version
+   sudo npm install -g pm2
+   ```
+
+2. Put the program in a folder, for example `~/tokentally-server` (copied from the repository's
+   `server/` folder, or unpacked from the release tarball), and go there:
+
+   ```bash
+   cd ~/tokentally-server
+   ```
+
+3. Create `server.env` with this content (change the password), and make it private with
+   `chmod 600 server.env`:
+
+   ```ini
+   PORT=3001
+   TT_DB=./data/tokentally.db
+   TT_BACKUP_DIR=./data/backups
+   TT_UPDATES_DIR=./data/updates
+   TT_ADMIN_PASSWORD=change-me-to-a-long-password
+   ```
+
+4. Start it, and make it start at boot:
+
+   ```bash
+   pm2 start ecosystem.config.cjs
+   pm2 save
+   pm2 startup      # prints one sudo command: copy and run it
+   ```
+
+5. Open the port: `sudo ufw allow 3001/tcp`
+
+`pm2 status` shows it, `pm2 logs tokentally` follows the log, and `pm2 restart tokentally`
+restarts it after a change to `server.env` or the program files. The server listens on every
+network address (`HOST=0.0.0.0`), so PCs reach it at `http://<server IP>:3001`.
 
 ---
 

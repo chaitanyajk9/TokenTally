@@ -347,16 +347,22 @@ export function start() {
   return server;
 }
 
-/** True when this file was started directly (`node file.mjs`), on every OS. */
+/**
+ * True when this file was started directly (`node file.mjs`), on every OS, and
+ * also under PM2, which loads it through its own wrapper and names the real
+ * script in `pm_exec_path`.
+ */
 function isMainModule(url) {
-  if (!process.argv[1]) return false;
   const self = fileURLToPath(url);
-  let started = path.resolve(process.argv[1]);
-  try {
-    started = fs.realpathSync(started); // Node reports the main module's real path
-  } catch {}
-  // Windows paths are case-insensitive, and the drive letter's case can differ.
-  return process.platform === 'win32' ? self.toLowerCase() === started.toLowerCase() : self === started;
+  const same = (file) => {
+    let started = path.resolve(file);
+    try {
+      started = fs.realpathSync(started); // Node reports the main module's real path
+    } catch {}
+    // Windows paths are case-insensitive, and the drive letter's case can differ.
+    return process.platform === 'win32' ? self.toLowerCase() === started.toLowerCase() : self === started;
+  };
+  return [process.argv[1], process.env.pm_exec_path].some((file) => file && same(file));
 }
 
 if (isMainModule(import.meta.url)) {

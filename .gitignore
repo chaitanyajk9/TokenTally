@@ -26,3 +26,6 @@ agent/src-tauri/gen/
 !server/tests/fixtures/*.db
 # Release builds place the hook program here for bundling.
 agent/src-tauri/binaries/
+
+# PM2 settings for the server (passwords)
+server/server.env
