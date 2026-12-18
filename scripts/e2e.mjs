@@ -121,6 +121,8 @@ const agentEnv = {
   CLAUDE_CONFIG_DIR: claudeDir,
   TOKENTALLY_DATA_DIR: dataDir,
   TOKENTALLY_NO_KEYCHAIN: '1',
+  // Never the real `claude` program: a test must not log this PC out.
+  TOKENTALLY_CLAUDE_CLI: 'none',
 };
 const agent = (...args) =>
   spawnSync(agentBin, args, { env: agentEnv, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -143,10 +145,32 @@ try {
   });
   const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
   check(login.ok && cookie, 'admin can log in');
+  const csrf = (await login.clone().json()).csrfToken;
   const get = async (p) => {
     const res = await fetch(`${base}${p}`, { headers: { cookie } });
     if (!res.ok) throw new Error(`${p}: HTTP ${res.status}`);
     return res;
+  };
+  const post = async (p, body) => {
+    const res = await fetch(`${base}${p}`, {
+      method: 'POST',
+      headers: { cookie, origin: base, 'x-csrf-token': csrf, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`${p}: HTTP ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+  // The hook as Claude Code runs it: no data-dir variable, the folder in the
+  // arguments, the prompt on stdin (which it must not need).
+  const hook = () => {
+    const { TOKENTALLY_DATA_DIR: _drop, ...env } = agentEnv;
+    void _drop;
+    return spawnSync(agentBin, ['hook', 'user-prompt-submit', '--data-dir', dataDir], {
+      env,
+      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: SECRETS[0] }),
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
   };
   const projects = async () => (await get('/admin/projects')).json();
 
@@ -172,6 +196,58 @@ try {
 
   const status = agent('status');
   check(status.status === 0 && status.stdout.includes('e2e-pc / E2E Dev'), 'status shows PC and developer');
+
+  // ---- the pause hook in Claude Code's settings ----
+  const settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8'));
+  const entry = settings.hooks?.UserPromptSubmit?.[0]?.hooks?.[0];
+  check(entry?.command === agentBin && entry?.args?.[0] === 'hook', 'sync installed the pause hook (exec form)');
+  check(entry?.args?.includes(dataDir), 'the hook entry names the moved data folder');
+
+  // ---- pause, resume ----
+  let h = hook();
+  check(h.status === 0 && h.stdout === '' && h.stderr === '', `not paused: hook exits 0 silently (${h.status})`);
+  await post('/admin/developers/policy', { developer: 'E2E Dev', paused: true, message: 'Budget review' });
+  agent('sync');
+  h = hook();
+  check(h.status === 2, `paused: hook exits 2 (${h.status})`);
+  check(h.stderr.trim() === 'Paused by your manager. Budget review', `paused: message on stderr (${h.stderr.trim()})`);
+  check(/Paused by manager/.test(agent('status').stdout), 'status says Paused by manager');
+  await post('/admin/developers/policy', { developer: 'E2E Dev', paused: false });
+  agent('sync');
+  h = hook();
+  check(h.status === 0, `resumed: hook exits 0 (${h.status})`);
+  // Claude Code waits for the hook before every prompt.
+  const times = [];
+  for (let i = 0; i < 15; i++) {
+    const t = performance.now();
+    hook();
+    times.push(performance.now() - t);
+  }
+  const median = times.sort((a, b) => a - b)[7];
+  console.log(`     hook median ${median.toFixed(1)} ms over 15 runs`);
+  check(median < 250, `the hook answers quickly (median ${median.toFixed(1)} ms)`);
+
+  // ---- log out (the credential file is made up; it is never read) ----
+  const credentials = path.join(claudeDir, '.credentials.json');
+  fs.writeFileSync(credentials, '{"fake": true}');
+  agent('sync');
+  let pcs = (await (await get('/admin/pcs')).json()).pcs;
+  check(pcs[0]?.loggedIn === true, 'PC health shows Claude Code logged in');
+  check(pcs[0]?.hookStatus === 'ok', `PC health shows the hook OK (${pcs[0]?.hookStatus})`);
+  await post(`/admin/devices/${pcs[0].deviceId}`, { action: 'logout' });
+  agent('sync');
+  check(!fs.existsSync(credentials), 'log out deleted the credentials file');
+  const audit = (await (await get('/admin/audit')).json()).entries;
+  const logoutEntry = audit.find((e) => e.action === 'device.logout');
+  check(logoutEntry?.result === 'ok', `audit log shows the log out succeeded (${logoutEntry?.result}: ${logoutEntry?.detail})`);
+  agent('sync');
+  pcs = (await (await get('/admin/pcs')).json()).pcs;
+  check(pcs[0]?.loggedIn === false, 'PC health shows Claude Code logged out');
+
+  // ---- remove-hook takes out only ours ----
+  const rm = agent('remove-hook');
+  const after = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8'));
+  check(rm.status === 0 && after.hooks === undefined, 'remove-hook removes the entry');
 
   // ---- nothing but metadata reached the server or the agent's files ----
   const exported = await (await get('/admin/export')).text();

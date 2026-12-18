@@ -218,3 +218,51 @@ pub fn sync(ext: Box<dyn Extensions>) -> ExitCode {
         ExitCode::from(1)
     }
 }
+
+/// `tokentally-agent hook user-prompt-submit [--data-dir DIR]`, run by
+/// Claude Code before each prompt. Exit 2 blocks the prompt.
+pub fn hook(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) != Some("user-prompt-submit") {
+        // An event this version does not handle: never get in the way.
+        return ExitCode::SUCCESS;
+    }
+    let data_dir = flag_value(args, "--data-dir")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(crate::paths::data_dir);
+    ExitCode::from(crate::policy::run_hook(&data_dir))
+}
+
+/// `tokentally-agent repair-hook`
+pub fn repair_hook() -> ExitCode {
+    match crate::control::repair_now() {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `tokentally-agent remove-hook` (uninstallers run it for each user).
+pub fn remove_hook() -> ExitCode {
+    match crate::control::remove_now() {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// Claude Code starts hooks with `CLAUDE_PROJECT_DIR` set and the prompt on
+/// stdin. A Claude Code too old to know the exec form's `args` would start
+/// this program bare; it must then act as the hook, not open the tray.
+pub fn started_as_bare_hook() -> bool {
+    std::env::var_os("CLAUDE_PROJECT_DIR").is_some() && !io::stdin().is_terminal()
+}

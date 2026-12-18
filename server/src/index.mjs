@@ -43,6 +43,12 @@ import {
   handleCommandResult,
   handleSelfLinkRequest,
 } from './agentApi.mjs';
+import {
+  handleAudit,
+  handleControls,
+  handleDeveloperPolicy,
+  handlePcs,
+} from './controlsApi.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, '..', 'public');
@@ -90,6 +96,10 @@ export function createServer(ctx) {
     ['GET', '/admin/data', 'viewer', (req, res, url) => handleDashboardData(ctx, req, res, url)],
     ['GET', '/admin/export', 'viewer', (req, res) => handleExport(ctx, req, res)],
     ['GET', '/admin/export.csv', 'viewer', (req, res, url) => handleCsv(ctx, req, res, url)],
+    ['GET', '/admin/pcs', 'viewer', (req, res) => handlePcs(ctx, req, res)],
+    ['GET', '/admin/audit', 'viewer', (req, res, url) => handleAudit(ctx, req, res, url)],
+    ['GET', '/admin/controls', 'admin', (req, res) => handleControls(ctx, req, res)],
+    ['POST', '/admin/developers/policy', 'admin', (req, res, url, s) => handleDeveloperPolicy(ctx, req, res, s)],
   ];
 
   return http.createServer(async (req, res) => {

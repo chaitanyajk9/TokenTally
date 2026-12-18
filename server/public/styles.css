@@ -1018,3 +1018,95 @@ tr.ranked.bronze td:first-child {
   border-radius: 999px;
   padding: 2px 8px;
 }
+
+/* ---- PCs, Controls and Audit pages ---- */
+
+.notice.ok {
+  border-left-color: var(--ok);
+}
+
+.notice + section {
+  margin-top: 16px;
+}
+
+tr.problem-row td {
+  background: color-mix(in srgb, var(--err) 8%, transparent);
+}
+
+tr.problem-row td.notes {
+  color: var(--err);
+}
+
+td.notes {
+  font-size: 0.82rem;
+  min-width: 14rem;
+}
+
+.small {
+  font-size: 0.8rem;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.dev-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  gap: 14px;
+}
+
+.dev-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.dev-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pause-form {
+  display: flex;
+  gap: 8px;
+}
+
+.pause-form input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.88rem;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.pause-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pc-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.pc-control .actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}

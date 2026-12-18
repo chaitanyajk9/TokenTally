@@ -1,4 +1,5 @@
 import { audit } from './db.mjs';
+import { requestLogout } from './controlsApi.mjs';
 import { readJsonBody, sendJson } from './http.mjs';
 import { projectsCsv, projectsReport } from './projects.mjs';
 import {
@@ -177,6 +178,14 @@ export async function handleDeviceAction(ctx, req, res, deviceId, session) {
       const developer = typeof body.developerName === 'string' ? body.developerName.slice(0, 120) : '';
       db.prepare('UPDATE devices SET developer_name = ? WHERE device_id = ?').run(developer.trim(), deviceId);
       audit(db, actor, 'device.setDeveloper', deviceId, developer, { target });
+      break;
+    }
+
+    case 'logout': {
+      // Claude Code's own log out, run by the agent on that PC. Asked for
+      // with a confirmation in the dashboard; the result arrives later.
+      const refused = requestLogout(db, device, actor);
+      if (refused) return sendJson(res, refused.status, { error: refused.error });
       break;
     }
 

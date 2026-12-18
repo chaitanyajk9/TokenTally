@@ -103,7 +103,8 @@ function render(view: View): void {
       fact('Last contact', when(s.lastContactAt)),
       fact('Waiting to send', `${s.queuedEvents} event(s)`),
     );
-    if (s.paused) facts.append(fact('Pause message', s.pauseMessage));
+    facts.append(fact('Claude Code hook', s.hookStatus ?? '—'));
+    if (s.paused) facts.append(fact('Pause message', s.pauseMessage || '—'));
     if (s.message) facts.append(fact('Note', s.message));
   }
 }
@@ -150,6 +151,12 @@ $('edit').addEventListener('click', () => void startEditing());
 $('sync').addEventListener('click', async () => {
   await invoke('sync_now');
   $('action-message').textContent = 'Sending now…';
+  setTimeout(() => void refresh(), 2500);
+});
+
+$('repair').addEventListener('click', async () => {
+  await invoke('repair_hook');
+  $('action-message').textContent = 'Checking the Claude Code hook…';
   setTimeout(() => void refresh(), 2500);
 });
 

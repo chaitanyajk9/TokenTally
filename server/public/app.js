@@ -11,6 +11,9 @@
  *                ranking (filters of one usage page)
  *   #projects    developer → project folder → chat, for a chosen range
  *   #developers  every developer and PC
+ *   #pcs         PC health: agent, pause hook, login, backlog, problems
+ *   #controls    pause or resume a developer, log a PC out, remove a PC (admin)
+ *   #audit       every admin action and its result
  *
  * Access comes from a login session (cookie). Every POST carries the
  * session's CSRF token. A developer opening their own view from the tray sees
@@ -1469,15 +1472,384 @@ function renderProjects(data) {
 
 // ---------------------------------------------------------------- shell
 
+// ---------------------------------------------------------------- PCs, Controls and Audit pages
+
+/**
+ * Data for the three admin pages, each loaded when its page is shown. A
+ * failed load keeps the last good data and says so.
+ */
+const admin = {
+  pcs: { data: null, error: null },
+  controls: { data: null, error: null, busy: false, message: null },
+  audit: { data: null, error: null },
+};
+
+const ADMIN_SOURCES = {
+  pcs: '/admin/pcs',
+  controls: '/admin/controls',
+  audit: '/admin/audit?limit=300',
+};
+
+let adminSeq = 0;
+async function loadAdminPage(page) {
+  const source = ADMIN_SOURCES[page];
+  if (!source) return;
+  const seq = ++adminSeq;
+  try {
+    const data = await getJson(source);
+    if (seq !== adminSeq) return;
+    admin[page].data = data;
+    admin[page].error = null;
+  } catch (err) {
+    if (seq !== adminSeq) return;
+    admin[page].error = String(err.message ?? err);
+  }
+  if (state.page === page) render();
+}
+
+function osName(platform) {
+  return { win32: 'Windows', linux: 'Linux', darwin: 'macOS' }[platform] ?? (platform || DASH);
+}
+
+function loadingOr(page, title) {
+  const { data, error } = admin[page];
+  if (error && !data) {
+    return el('div', { class: 'notice warn' }, [el('strong', { text: `Could not load ${title}` }), error]);
+  }
+  if (!data) return el('p', { class: 'loading', text: 'Loading…' });
+  return null;
+}
+
+const HOOK_LABELS = {
+  ok: ['OK', 'ok'],
+  repaired: ['Repaired', 'warn'],
+  removed: ['Removed', 'err'],
+  failed: ['Failed', 'err'],
+  locked: ['Locked', 'ok'],
+};
+
+function hookPill(pc) {
+  if (pc.clientKind !== 'agent') return el('span', { class: 'muted', text: 'Old extension' });
+  const [text, tone] = HOOK_LABELS[pc.hookStatus] ?? [DASH, null];
+  return tone ? el('span', { class: `pill ${tone}`, text }) : el('span', { class: 'muted', text });
+}
+
+function yesNo(value) {
+  return value === null || value === undefined ? DASH : value ? 'Yes' : 'No';
+}
+
+function renderPcs() {
+  const wait = loadingOr('pcs', 'PCs');
+  if (wait) return [wait];
+  const pcs = admin.pcs.data.pcs;
+  const withProblems = pcs.filter((p) => p.problems.length > 0);
+
+  const rows = pcs.map((pc) => {
+    const blocked = pc.status === 'rejected' || pc.status === 'revoked';
+    const notes = [...pc.problems, ...pc.warnings];
+    return el('tr', { class: blocked ? 'muted-row' : pc.problems.length ? 'problem-row' : null }, [
+      el('td', {}, [
+        el('div', { class: 'who-cell' }, [
+          avatar(pc.developer || '?'),
+          el('div', {}, [
+            el('div', { class: 'who-name', text: pc.developer || '(unassigned)' }),
+            el('div', { class: 'who-pc', text: pc.pcName }),
+          ]),
+        ]),
+      ]),
+      el('td', { class: 'muted', text: osName(pc.platform) }),
+      el('td', { class: 'mono muted', text: pc.version ?? DASH }),
+      el('td', {}, [
+        el('span', { class: `dot ${pc.online ? 'on' : 'off'}` }),
+        pc.online ? 'Online' : pc.lastSeenAt ? ago(pc.lastSeenAt) : 'Never',
+      ]),
+      el('td', {}, [hookPill(pc)]),
+      el('td', { text: yesNo(pc.loggedIn) }),
+      el('td', { class: 'num', text: num(pc.queuedEvents) }),
+      el('td', {}, [
+        pc.paused ? el('span', { class: 'pill warn', text: 'Paused' }) : el('span', { class: 'muted', text: 'No' }),
+      ]),
+      el('td', { class: 'notes' }, notes.length ? notes.map((n) => el('div', { text: n })) : [el('span', { class: 'muted', text: DASH })]),
+    ]);
+  });
+
+  const table =
+    rows.length === 0
+      ? empty('No PCs yet', 'A PC appears here once TokenTally is installed and set up on it.')
+      : el('div', { class: 'table-wrap' }, [
+          el('table', {}, [
+            el('thead', {}, [
+              el('tr', {}, [
+                el('th', { text: 'Developer · PC' }),
+                el('th', { text: 'OS' }),
+                el('th', { text: 'Version' }),
+                el('th', { text: 'Last seen' }),
+                el('th', { text: 'Pause hook' }),
+                el('th', { text: 'Logged in' }),
+                el('th', { class: 'num', text: 'Waiting' }),
+                el('th', { text: 'Paused' }),
+                el('th', { text: 'Problems' }),
+              ]),
+            ]),
+            el('tbody', {}, rows),
+          ]),
+        ]);
+
+  return [
+    el('div', { class: 'stats' }, [
+      stat('PCs', String(pcs.length), `${pcs.filter((p) => p.online).length} online now`, 'accent'),
+      stat('With problems', String(withProblems.length), 'shown in red below', withProblems.length ? 'warn' : null),
+      stat('Paused', String(pcs.filter((p) => p.paused).length), 'PCs of paused developers'),
+    ]),
+    section(
+      'PC health',
+      'Logged in means Claude Code has a saved login on that PC (TokenTally never reads it). Waiting is usage not yet delivered. A PC silent for two working days or more is flagged.',
+      table,
+    ),
+  ];
+}
+
+async function controlAction(run, success) {
+  const c = admin.controls;
+  if (c.busy) return;
+  c.busy = true;
+  c.message = null;
+  render();
+  try {
+    const result = await run();
+    if (result?.developers) c.data = result;
+    c.message = { tone: 'ok', text: success };
+  } catch (err) {
+    c.message = { tone: 'warn', text: String(err.message ?? err) };
+  }
+  c.busy = false;
+  await loadAdminPage('controls');
+  render();
+}
+
+function setPaused(developer, paused, message) {
+  return controlAction(
+    () => postJson('/admin/developers/policy', { developer, paused, message }),
+    paused
+      ? `${developer} is paused. Their PCs block new prompts within a minute.`
+      : `${developer} can use Claude Code again.`,
+  );
+}
+
+function deviceAction(pc, action, success) {
+  return controlAction(() => postJson(`/admin/devices/${pc.deviceId}`, { action }), success);
+}
+
+function pcControls(pc) {
+  const c = admin.controls;
+  let logout;
+  if (pc.pendingLogout) {
+    logout = el('span', {
+      class: 'pill warn',
+      text: pc.pendingLogout.deliveredAt ? 'Log out in progress' : 'Log out waiting for the PC',
+    });
+  } else {
+    logout = el('button', {
+      class: 'btn small secondary',
+      type: 'button',
+      disabled: !pc.canLogOut || c.busy,
+      title: pc.canLogOut ? null : 'Only PCs running the TokenTally agent can be logged out.',
+      text: 'Log out',
+      onclick: () => {
+        if (
+          window.confirm(
+            `Log Claude Code out on ${pc.pcName}?\n\n${pc.developer || 'The developer'} will have to log in to Claude Code again. TokenTally keeps running.`,
+          )
+        ) {
+          deviceAction(pc, 'logout', `Log out sent to ${pc.pcName}. The result appears in the audit log.`);
+        }
+      },
+    });
+  }
+  const remove = el('button', {
+    class: 'btn small ghost-danger',
+    type: 'button',
+    disabled: c.busy,
+    text: 'Remove PC',
+    onclick: () => {
+      if (
+        window.confirm(
+          `Remove ${pc.pcName} and all usage recorded from it?\n\nThis cannot be undone. If TokenTally is still installed there, the PC registers again as new.`,
+        )
+      ) {
+        deviceAction(pc, 'forget', `${pc.pcName} was removed.`);
+      }
+    },
+  });
+  const last = pc.lastLogout
+    ? el('div', {
+        class: 'muted small',
+        text: `Last log out ${ago(pc.lastLogout.at)}: ${pc.lastLogout.ok ? 'done' : 'failed'}`,
+      })
+    : null;
+  return el('div', { class: 'pc-control' }, [
+    el('div', {}, [
+      el('div', { class: 'who-pc', text: pc.pcName }),
+      el('div', { class: 'muted small', text: `${osName(pc.platform)} · logged in: ${yesNo(pc.loggedIn)}` }),
+      last,
+    ]),
+    el('div', { class: 'actions' }, [logout, remove]),
+  ]);
+}
+
+function developerCard(dev) {
+  const c = admin.controls;
+  const input = el('input', {
+    type: 'text',
+    maxlength: '300',
+    placeholder: 'Message shown to the developer (optional)',
+    'aria-label': `Pause message for ${dev.developer}`,
+  });
+  const head = el('div', { class: 'dev-head' }, [
+    avatar(dev.developer),
+    el('div', { class: 'grow' }, [
+      el('div', { class: 'who-name' }, [
+        dev.developer,
+        ' ',
+        dev.paused ? el('span', { class: 'pill warn', text: 'Paused' }) : null,
+      ]),
+      dev.paused
+        ? el('div', {
+            class: 'muted small',
+            text: `${dev.message ? `“${dev.message}” · ` : ''}by ${dev.updatedBy ?? DASH} ${ago(dev.updatedAt)}`,
+          })
+        : null,
+    ]),
+  ]);
+  const form = dev.paused
+    ? el('div', { class: 'actions' }, [
+        el('button', {
+          class: 'btn',
+          type: 'button',
+          disabled: c.busy,
+          text: 'Resume',
+          onclick: () => setPaused(dev.developer, false, ''),
+        }),
+      ])
+    : el(
+        'form',
+        {
+          class: 'pause-form',
+          onsubmit: (event) => {
+            event.preventDefault();
+            if (window.confirm(`Pause Claude Code for ${dev.developer} on all their PCs?`)) {
+              setPaused(dev.developer, true, input.value);
+            }
+          },
+        },
+        [input, el('button', { class: 'btn secondary', type: 'submit', disabled: c.busy, text: 'Pause' })],
+      );
+  return el('div', { class: 'dev-card' }, [head, form, ...dev.pcs.map(pcControls)]);
+}
+
+function renderControls() {
+  const wait = loadingOr('controls', 'controls');
+  if (wait) return [wait];
+  const { developers, unassigned } = admin.controls.data;
+  const message = admin.controls.message;
+  const cards =
+    developers.length === 0 && unassigned.length === 0
+      ? empty('No developers yet', 'Developers appear here once TokenTally is set up on their PCs.')
+      : el('div', { class: 'dev-cards' }, [
+          ...developers.map(developerCard),
+          unassigned.length
+            ? el('div', { class: 'dev-card' }, [
+                el('div', { class: 'who-name', text: 'PCs without a developer name' }),
+                ...unassigned.map(pcControls),
+              ])
+            : null,
+        ]);
+  return [
+    message ? el('div', { class: `notice ${message.tone}` }, [message.text]) : null,
+    section(
+      'Controls',
+      'Pause stops Claude Code from accepting new prompts on all of a developer’s PCs, within about a minute. It needs the TokenTally agent; if a PC cannot be reached it keeps working (fail open). Log out removes Claude Code’s saved login on one PC. Every action is recorded in the audit log.',
+      cards,
+    ),
+  ];
+}
+
+const AUDIT_LABELS = {
+  login: 'Logged in',
+  'login.failed': 'Failed login',
+  'developer.pause': 'Paused developer',
+  'developer.resume': 'Resumed developer',
+  'device.logout': 'Logged out PC',
+  'device.remove': 'Removed PC',
+  'device.approve': 'Approved PC',
+  'device.reject': 'Rejected PC',
+  'device.revoke': 'Blocked PC',
+  'device.setDeveloper': 'Renamed developer',
+  'hook.removed': 'Pause hook removed',
+  'hook.repaired': 'Pause hook put back',
+  'hook.failed': 'Pause hook failed',
+  'register.approved': 'PC registered',
+  'register.pending': 'PC waiting for approval',
+  'register.rejected': 'PC registration refused',
+  'register.revoked': 'Blocked PC tried to register',
+};
+
+function renderAudit() {
+  const wait = loadingOr('audit', 'the audit log');
+  if (wait) return [wait];
+  const entries = admin.audit.data.entries;
+  const tone = { ok: 'ok', pending: 'warn', failed: 'err' };
+  const rows = entries.map((e) =>
+    el('tr', {}, [
+      el('td', { class: 'mono muted', text: new Date(e.at).toLocaleString() }),
+      el('td', { text: e.actor }),
+      el('td', { text: AUDIT_LABELS[e.action] ?? e.action }),
+      el('td', { text: e.target || DASH }),
+      el('td', {}, [el('span', { class: `pill ${tone[e.result] ?? ''}`, text: e.result })]),
+      el('td', { class: 'muted', text: e.detail || '' }),
+    ]),
+  );
+  const table =
+    rows.length === 0
+      ? empty('Nothing yet', 'Logins and every admin action are recorded here.')
+      : el('div', { class: 'table-wrap' }, [
+          el('table', {}, [
+            el('thead', {}, [
+              el('tr', {}, [
+                el('th', { text: 'When' }),
+                el('th', { text: 'Who' }),
+                el('th', { text: 'Action' }),
+                el('th', { text: 'Target' }),
+                el('th', { text: 'Result' }),
+                el('th', { text: 'Detail' }),
+              ]),
+            ]),
+            el('tbody', {}, rows),
+          ]),
+        ]);
+  return [section('Audit log', 'The latest 300 entries, newest first.', table)];
+}
+
 const PAGES = {
   live: renderLive,
   usage: renderUsage,
   projects: renderProjects,
   developers: renderDevelopers,
+  pcs: renderPcs,
+  controls: renderControls,
+  audit: renderAudit,
 };
 
 /** Pages a developer's own view does not show. */
-const STAFF_ONLY = new Set(['developers']);
+const STAFF_ONLY = new Set(['developers', 'pcs', 'controls', 'audit']);
+/** Pages only an admin sees (the server refuses the data to anyone else). */
+const ADMIN_ONLY = new Set(['controls']);
+
+function allowed(page) {
+  if (auth.role === 'developer' && STAFF_ONLY.has(page)) return false;
+  if (auth.role !== 'admin' && ADMIN_ONLY.has(page)) return false;
+  return true;
+}
 
 /** Reads the page, and on the usage page its filter, from the hash. */
 function applyHash() {
@@ -1488,13 +1860,13 @@ function applyHash() {
   } else {
     state.page = PAGES[hash] ? hash : 'live';
   }
-  if (auth.role === 'developer' && STAFF_ONLY.has(state.page)) state.page = 'usage';
+  if (!allowed(state.page)) state.page = auth.role === 'developer' ? 'usage' : 'live';
 }
 
 function render() {
   const app = document.getElementById('app');
   for (const link of document.querySelectorAll('.nav a')) {
-    link.hidden = auth.role === 'developer' && STAFF_ONLY.has(link.dataset.page);
+    link.hidden = !allowed(link.dataset.page);
     if (link.dataset.page === state.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
@@ -1511,7 +1883,7 @@ function render() {
     );
     return;
   }
-  if (!state.data) {
+  if (!state.data && !ADMIN_SOURCES[state.page]) {
     app.replaceChildren(el('p', { class: 'loading', text: 'Loading…' }));
     return;
   }
@@ -1555,7 +1927,10 @@ async function load() {
   } else {
     state.error = next.error;
   }
-  render();
+  // The admin pages have their own data; redrawing would clear a pause
+  // message being typed.
+  if (!ADMIN_SOURCES[state.page]) render();
+  else updateClock();
 }
 
 window.addEventListener('hashchange', () => {
@@ -1564,11 +1939,13 @@ window.addEventListener('hashchange', () => {
   // A different filter needs different columns from the server.
   if (state.page === 'usage' && state.view !== before) load();
   if (state.page === 'projects') loadProjects();
+  loadAdminPage(state.page);
   render();
 });
 document.getElementById('refresh').addEventListener('click', () => {
   load();
   if (state.page === 'projects') loadProjects();
+  loadAdminPage(state.page);
 });
 document.getElementById('logout').addEventListener('click', async () => {
   try {
@@ -1590,10 +1967,13 @@ async function boot() {
   applyHash();
   load();
   if (state.page === 'projects') loadProjects();
+  loadAdminPage(state.page);
   // Keep a wall-mounted screen current without a reload.
   setInterval(() => {
     load();
     if (state.page === 'projects') loadProjects();
+    // Not while an admin is typing a pause message.
+    if (state.page !== 'controls') loadAdminPage(state.page);
   }, 20_000);
   setInterval(updateClock, 10_000);
 }

@@ -4,6 +4,18 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## Unreleased
 
+- M4: admin controls. Pause and resume a developer on all their PCs, with a
+  message; the agent keeps the policy in `policy.json` (polled every 30 s and
+  on each heartbeat) and a Claude Code UserPromptSubmit hook, which is the
+  agent itself, blocks prompts while paused (exit 2), reads nothing else and
+  fails open unless built with `TT_FAIL_CLOSED`. The hook entry is kept in
+  Claude Code's settings.json safely (merge, BOM, backups, atomic writes) and
+  put back within a minute if removed. Log out per PC runs `claude auth
+  logout` and deletes the local credential if one remains, never reading it,
+  and reports the result. Dashboard: PCs (health), Controls and Audit pages.
+  Agent: `repair-hook` and `remove-hook` commands, tray "Repair Claude Code
+  connection".
+
 - M3: the agent. It reads Claude Code transcripts (usage metadata only:
   tokens by type, model, time, chat id, project folder name, branch, version),
   counts each reply once, adds subagent usage to the parent chat, groups usage

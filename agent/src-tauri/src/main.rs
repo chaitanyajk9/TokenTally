@@ -7,8 +7,8 @@ mod console;
 mod tray;
 
 use std::process::ExitCode;
-use tokentally_core::agent::NoExtensions;
 use tokentally_core::cli;
+use tokentally_core::control::Controls;
 
 const USAGE: &str = "\
 TokenTally agent: records Claude Code usage metadata for your team.
@@ -19,6 +19,9 @@ Usage:
   tokentally-agent setup [--pc-name NAME] [--developer NAME]
   tokentally-agent status          show what the agent is doing
   tokentally-agent sync            collect and send once, then exit
+  tokentally-agent repair-hook     put the pause hook back in Claude Code's settings
+  tokentally-agent remove-hook     take it out (used when uninstalling)
+  tokentally-agent hook user-prompt-submit   run by Claude Code before each prompt
   tokentally-agent --version";
 
 fn main() -> ExitCode {
@@ -26,6 +29,10 @@ fn main() -> ExitCode {
     // Command-line modes are dispatched before anything else, so they never
     // load a webview or meet the tray's single-instance lock.
     match args.first().map(String::as_str) {
+        // The hook comes first and does as little as possible: it must answer
+        // Claude Code within milliseconds.
+        Some("hook") => cli::hook(&args[1..]),
+        None if cli::started_as_bare_hook() => cli::hook(&["user-prompt-submit".into()]),
         None | Some("--minimized") => {
             tray::run(!args.is_empty());
             ExitCode::SUCCESS
@@ -37,10 +44,12 @@ fn main() -> ExitCode {
                     println!("tokentally-agent {}", tokentally_core::AGENT_VERSION);
                     ExitCode::SUCCESS
                 }
-                "--headless" => cli::headless(Box::new(NoExtensions)),
+                "--headless" => cli::headless(Box::new(Controls::for_this_program())),
                 "setup" => cli::setup(&args[1..]),
                 "status" => cli::status(),
-                "sync" => cli::sync(Box::new(NoExtensions)),
+                "sync" => cli::sync(Box::new(Controls::for_this_program())),
+                "repair-hook" => cli::repair_hook(),
+                "remove-hook" => cli::remove_hook(),
                 "help" | "--help" | "-h" => {
                     println!("{USAGE}");
                     ExitCode::SUCCESS

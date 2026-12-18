@@ -11,7 +11,8 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_opener::OpenerExt as _;
-use tokentally_core::agent::{NoExtensions, SelfLinker};
+use tokentally_core::agent::SelfLinker;
+use tokentally_core::control::Controls;
 use tokentally_core::setup::{Setup, PRIVACY_NOTICE};
 use tokentally_core::status::Status;
 use tokentally_core::{cli, config, paths};
@@ -22,12 +23,15 @@ struct Runner {
     thread: Option<JoinHandle<()>>,
     status: Arc<Mutex<Status>>,
     sync: Arc<AtomicBool>,
+    repair: Arc<AtomicBool>,
     linker: SelfLinker,
 }
 
 impl Runner {
     fn start() -> Result<Runner, String> {
-        let mut agent = cli::build_agent(Box::new(NoExtensions))?;
+        let controls = Controls::for_this_program();
+        let repair = controls.repair_trigger();
+        let mut agent = cli::build_agent(Box::new(controls))?;
         let stop = Arc::new(AtomicBool::new(false));
         let status = agent.status();
         let sync = agent.sync_trigger();
@@ -42,6 +46,7 @@ impl Runner {
             thread: Some(thread),
             status,
             sync,
+            repair,
             linker,
         })
     }
@@ -150,6 +155,15 @@ fn sync_now(state: State<'_, AppState>) {
     }
 }
 
+/// Puts the pause hook back in Claude Code's settings (and sends health now).
+#[tauri::command]
+fn repair_hook(state: State<'_, AppState>) {
+    if let Some(runner) = state.runner.lock().unwrap().as_ref() {
+        runner.repair.store(true, Ordering::Relaxed);
+        runner.sync.store(true, Ordering::Relaxed);
+    }
+}
+
 #[tauri::command]
 async fn open_dashboard(app: AppHandle) -> Result<(), String> {
     open_dashboard_blocking(app).await
@@ -220,11 +234,19 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let today = MenuItem::with_id(app, "today", "—", false, None::<&str>)?;
     let dashboard = MenuItem::with_id(app, "dashboard", "Open my dashboard", true, None::<&str>)?;
     let sync = MenuItem::with_id(app, "sync", "Sync now", true, None::<&str>)?;
+    let repair = MenuItem::with_id(
+        app,
+        "repair",
+        "Repair Claude Code connection",
+        true,
+        None::<&str>,
+    )?;
     let details = MenuItem::with_id(app, "details", "Status and privacy…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let separator2 = PredefinedMenuItem::separator(app)?;
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> =
-        vec![&headline, &today, &separator, &dashboard, &sync, &details];
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![
+        &headline, &today, &separator, &dashboard, &sync, &repair, &details,
+    ];
     // Quit only when the build allows it: otherwise the agent keeps running
     // as long as the person is signed in (they can still see it in the tray).
     let quit = MenuItem::with_id(app, "quit", "Quit TokenTally", true, None::<&str>)?;
@@ -251,6 +273,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 });
             }
             "sync" => sync_now(app.state::<AppState>()),
+            "repair" => repair_hook(app.state::<AppState>()),
             "details" => show_window(app),
             "quit" => app.exit(0),
             _ => {}

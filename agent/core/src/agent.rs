@@ -196,16 +196,13 @@ impl Agent {
         if self.tokens.get().is_none() && (once || now >= self.next_register) {
             self.register(now);
         }
-        if once || now >= self.next_flush {
-            self.flush(now, once);
-        }
-        if once || now >= self.next_heartbeat {
-            self.heartbeat(now);
-            self.next_heartbeat = now + HEARTBEAT_EVERY_MS;
-        }
+        // Before the heartbeat, so it carries what they found (hook state).
         {
+            // Extensions may wait on the network or a log out: they work on a
+            // copy so the tray can keep reading the status meanwhile. Only
+            // this thread writes the status.
             let token = self.tokens.get();
-            let mut status = self.status.lock().unwrap();
+            let mut status = self.status.lock().unwrap().clone();
             let mut ctx = TickContext {
                 now,
                 api: &self.api,
@@ -214,6 +211,14 @@ impl Agent {
                 status: &mut status,
             };
             self.ext.tick(&mut ctx);
+            *self.status.lock().unwrap() = status;
+        }
+        if once || now >= self.next_flush {
+            self.flush(now, once);
+        }
+        if once || now >= self.next_heartbeat {
+            self.heartbeat(now);
+            self.next_heartbeat = now + HEARTBEAT_EVERY_MS;
         }
         if once || now >= self.next_status {
             self.publish_status(now);
@@ -408,7 +413,7 @@ impl Agent {
                     self.next_register = 0;
                 }
                 let token = self.tokens.get();
-                let mut status = self.status.lock().unwrap();
+                let mut status = self.status.lock().unwrap().clone();
                 let mut ctx = TickContext {
                     now,
                     api: &self.api,
@@ -417,6 +422,7 @@ impl Agent {
                     status: &mut status,
                 };
                 self.ext.on_heartbeat(&mut ctx, &resp);
+                *self.status.lock().unwrap() = status;
             }
             Err(err) => {
                 if err.unauthorized() {

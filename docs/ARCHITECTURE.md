@@ -215,48 +215,57 @@ State directory:
 
 ### 4.6 Pause hook
 
-The settings entry, which carries our own marker so we only ever remove our own entry:
+The settings entry in `<config>/settings.json` uses the exec form: Claude Code spawns the
+program directly with `args`, with no shell, so paths with spaces and Windows paths need no
+quoting (F10):
 
 ```json
 { "hooks": { "UserPromptSubmit": [ { "hooks": [ {
     "type": "command",
-    "command": "\"/usr/bin/tokentally-agent\" hook user-prompt-submit",
-    "timeout": 5,
-    "__tokentally": true
+    "command": "/usr/bin/tokentally-agent",
+    "args": ["hook", "user-prompt-submit"],
+    "timeout": 10
 } ] } ] } }
 ```
 
 - The entry has no `matcher` (F8).
-- The path is quoted. On Windows it is converted to forward slashes, which works under both Git
-  Bash and PowerShell. We switch to exec form (`command` + `args`) if M4 shows it is supported on
-  the Claude Code versions in use (F10).
-- With `TT_FAIL_CLOSED=true` the entry also gets `"onFailure": "block"`. A crash or timeout then
-  blocks too (F9).
+- There is no marker key. The docs do not say whether Claude Code tolerates unknown keys in a
+  hook entry, so our entry is recognised by its program (`tokentally-agent…`) and first
+  argument (`hook`). Only such entries are ever replaced or removed.
+- `--data-dir <dir>` is added to `args` only when the agent's data folder was moved with
+  `TOKENTALLY_DATA_DIR`, which the hook process would not see.
+- With `TT_FAIL_CLOSED=true` the entry also gets `"onFailure": "block"` (Claude Code
+  ≥ 2.1.295), so a crash or timeout blocks too (F9).
+- A Claude Code too old to know `args` would start the program bare. The program then sees
+  `CLAUDE_PROJECT_DIR` and a non-terminal stdin, and acts as the hook instead of opening the tray.
 
-Hook behaviour:
+Hook behaviour (`policy.rs`, `cli::hook`):
 1. It **does not read stdin.** Stdin contains the prompt text, and rule 1 forbids reading it.
-2. It reads `policy.json` and nothing else. It makes no network calls, does not start tokio, and
-   does not read the keychain.
-3. If the policy is paused and fresh (`now - fetchedAt ≤ TT_POLICY_MAX_AGE_HOURS`): it prints
-   `Paused by your manager. <message>` to stderr, prints
-   `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","suppressOriginalPrompt":true}}` on
-   stdout so the blocked prompt is not echoed back, and exits 2. Whether exit 2 plus this JSON
-   behaves as documented is verified in M4.
+2. It reads `policy.json` and nothing else: no network, no keychain, no async runtime. It is
+   dispatched before anything else in `main`. Measured: about 3 ms (the CI end-to-end job
+   measures the Tauri binary on each OS).
+3. If the policy is paused and fresh (`now - fetchedAtMs < TT_POLICY_MAX_AGE_HOURS`): it prints
+   `Paused by your manager. <message>` to stderr and exits 2, which blocks the prompt and shows
+   the message.
 4. If the policy is missing, unreadable or stale: it exits 0, unless the build has `TT_FAIL_CLOSED`.
 5. If not paused: it exits 0 with **no stdout** (F9: stdout would be added as context).
 
-**Hook guard** (every 60 s, ported from `hookGuard.ts` and `claudeHooksManager.ts`):
+**Hook guard** (every 60 s and on "Repair Claude Code connection"; `hook.rs`, `control.rs`):
 - The settings file is edited safely:
-  - BOM stripped, empty file treated as `{}`
-  - an unparseable file is refused (never overwritten)
-  - backup to `<config>/backups/settings.tokentally-<ts>.json`, keeping the last 10
-  - writes are atomic, renaming with retry on `EPERM`/`EACCES`/`EBUSY`
-  - writes are serialised behind a mutex
-  - foreign entries are preserved
-- Status values: `ok`, `repaired` (the entry was missing and we re-added it), `removed` (missing
-  and the repair failed, e.g. the file is unparseable), and `locked` (present via managed settings).
-- Every change is reported in the next heartbeat. The dashboard shows it, and `hook.removed` and
-  `hook.repaired` go into the audit log.
+  - BOM stripped, empty file treated as `{}`, key order kept
+  - an unparseable file, or one whose `hooks` is not an object, is refused (never overwritten)
+  - the original bytes are backed up to `<data>/backups/settings-<ts>.json`, keeping the last 10
+  - writes are atomic, renaming with retry on sharing violations; the file's mode is kept
+  - only the agent's own thread writes, so writes are serialised
+  - foreign entries, groups and events are preserved; an event or group is removed only when
+    removing our entry left it empty
+- Status values: `ok`, `repaired` (it was removed and we put it back; shown for 24 h),
+  `removed` (removed and the repair failed), `failed` (never installed: settings unreadable),
+  and `locked` (present via managed settings, M6).
+- Every change is reported in the next heartbeat. The dashboard shows it, and `hook.removed`,
+  `hook.repaired` and `hook.failed` go into the audit log.
+- `tokentally-agent repair-hook` and `remove-hook` do the same from the command line; the
+  uninstallers run `remove-hook`.
 - There is no "admin removed, don't repair" flag as in ClaudeWatch, because monitoring is
   mandatory. Repairs are rate-limited to once per minute.
 

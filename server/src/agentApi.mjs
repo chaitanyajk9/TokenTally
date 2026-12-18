@@ -97,8 +97,8 @@ export async function handleAgentHeartbeat(ctx, req, res) {
             claude_code_version = COALESCE(NULLIF(?, ''), claude_code_version),
             hook_status = COALESCE(?, hook_status),
             hook_status_at = CASE WHEN ? IS NOT NULL THEN COALESCE(?, ?) ELSE hook_status_at END,
-            logged_in = ?, last_collected_at = COALESCE(?, last_collected_at),
-            queued_events = ?, dropped_events = ?, paused_reported = ?
+            logged_in = COALESCE(?, logged_in), last_collected_at = COALESCE(?, last_collected_at),
+            queued_events = ?, dropped_events = ?, paused_reported = COALESCE(?, paused_reported)
       WHERE device_id = ?`,
   ).run(
     now,
