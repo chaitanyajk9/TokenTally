@@ -1,6 +1,6 @@
 {
   "name": "tokentally-server",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "TokenTally server: collects Claude Code usage metadata from PCs and serves the dashboard.",
   "type": "module",
