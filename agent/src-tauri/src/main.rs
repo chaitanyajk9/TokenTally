@@ -24,6 +24,8 @@ Usage:
   tokentally-agent repair-hook     put the pause hook back in Claude Code's settings
   tokentally-agent remove-hook     take it out
   tokentally-agent uninstall-user  remove the hook, token, data and autostart (uninstallers)
+  tokentally-agent lock            locked mode: the hook in Claude Code's managed settings (admin)
+  tokentally-agent unlock          remove it (admin)
   tokentally-agent hook user-prompt-submit   run by Claude Code before each prompt
   tokentally-agent --version";
 
@@ -54,6 +56,8 @@ fn main() -> ExitCode {
                 "repair-hook" => cli::repair_hook(),
                 "remove-hook" => cli::remove_hook(),
                 "uninstall-user" => uninstall::run(),
+                "lock" => cli::lock(&args[1..]),
+                "unlock" => cli::unlock(),
                 "help" | "--help" | "-h" => {
                     println!("{USAGE}");
                     ExitCode::SUCCESS

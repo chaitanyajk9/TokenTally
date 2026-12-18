@@ -299,3 +299,32 @@ fn prefers_the_small_hook_program_when_installed() {
     fs::write(&hook, b"").unwrap();
     assert_eq!(tokentally_core::hook::hook_program(&agent), hook);
 }
+
+#[test]
+fn locked_mode_reports_locked_and_drops_the_user_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let claude = dir.path().join("claude");
+    let data = dir.path().join("data");
+    let dropin = dir
+        .path()
+        .join("managed/managed-settings.d/tokentally.json");
+    fs::create_dir_all(&claude).unwrap();
+    let mut controls =
+        Controls::new(claude.clone(), data, Some(entry())).with_managed_dropin(dropin.clone());
+    controls.check_hook(1_000);
+    assert_eq!(hook_status(&controls).as_deref(), Some("ok"));
+    assert!(read(&claude.join("settings.json"))["hooks"].is_object());
+
+    tokentally_core::locked::write_dropin(
+        &dropin,
+        &tokentally_core::locked::dropin_contents(Path::new("/usr/bin/tokentally-hook"), false),
+    )
+    .unwrap();
+    controls.check_hook(61_000);
+    assert_eq!(hook_status(&controls).as_deref(), Some("locked"));
+    assert_eq!(
+        read(&claude.join("settings.json")),
+        json!({}),
+        "no second copy"
+    );
+}

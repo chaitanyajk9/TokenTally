@@ -27,6 +27,9 @@ getent passwd | while IFS=: read -r user _pw uid _gid _gecos home _shell; do
   fi
 done
 
+# Locked mode: take TokenTally's managed settings file out (only if it is ours).
+"$AGENT" unlock >/dev/null 2>&1 || true
+
 # Stop the tray apps that are still running.
 pkill -x tokentally-agent 2>/dev/null || true
 exit 0

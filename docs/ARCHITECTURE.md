@@ -286,19 +286,35 @@ Hook behaviour (`policy.rs`, `cli::hook`):
 
 Commands are executed at most once: the agent records completed command IDs in `state.json`.
 
-### 4.8 Locked mode (M6)
+### 4.8 Locked mode (M6, `locked.rs`)
 
-- `locked-mode enable` (run as root or admin) writes **`managed-settings.d/tokentally.json`**
-  rather than `managed-settings.json`. That way a company's own managed settings are never
-  overwritten (F11). The file contains the same hook entry, with the system-wide binary path.
+- `tokentally-agent lock` (run as root or admin) writes **`managed-settings.d/tokentally.json`**
+  rather than `managed-settings.json`, so a company's own managed settings are never
+  overwritten (F11). The file holds the same exec-form hook entry, pointing at the installed
+  `tokentally-hook`.
+- Facts it relies on (code.claude.com/docs/en/managed-settings and hooks):
+  - Claude Code reads `managed-settings.json`, then every `*.json` in `managed-settings.d/` in
+    alphabetical order, and ignores hidden files. The atomic write's temporary file is hidden.
+  - A drop-in that is not valid JSON stops Claude Code from starting, so only complete files
+    are put in place.
+  - A file the developer cannot read is skipped, so it is written `0644` (folder `0755`).
+  - Managed hook entries are added to user and project hooks. A user cannot remove them, and a
+    user-level `disableAllHooks` does not switch them off.
 - `allowManagedHooksOnly: true` is written **only if the build sets `TT_LOCKED_HOOKS_ONLY=true`**,
-  because it switches off every developer's own hooks and plugins and disables `/goal` (F12).
-  **See open question Q5.**
+  because it switches off every developer's own hooks and plugins and disables `/goal` (F12, Q5).
+- `lock --if-built-locked` does nothing unless the build has `TT_LOCKED_MODE=true`, so the
+  installer scripts are the same for every build.
 - How it is applied:
-  - The `.deb` `postinst` and `prerm` run it when built with `TT_LOCKED_MODE=true`.
-  - The per-machine MSI runs it through a WiX custom action.
-  - On macOS, a tray action runs it via `osascript … with administrator privileges`.
-  - Uninstalling removes the drop-in file.
+  - The `.deb` `postinst` runs `lock --if-built-locked`; `prerm` (remove or purge) runs `unlock`.
+  - The per-machine MSI runs `lock --if-built-locked` as SYSTEM after installing files, and on
+    uninstall (not upgrade) `uninstall-user` as the person, then `unlock` as SYSTEM.
+  - The per-user NSIS installer has no administrator step, so it cannot lock. Use the MSI.
+  - On macOS, the tray shows "Enable locked mode…" in such builds until it is on. It runs `lock`
+    through `osascript … with administrator privileges`. To undo it:
+    `sudo /Applications/TokenTally.app/Contents/MacOS/tokentally-agent unlock`.
+  - `unlock` removes the file only if it holds a TokenTally hook.
+- While locked, the hook guard reports `locked` and removes its user-level copy, which would
+  otherwise run the hook twice.
 
 ### 4.9 Tray, autostart, updates
 

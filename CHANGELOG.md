@@ -4,6 +4,14 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## Unreleased
 
+- M6: locked mode. Builds made with `TT_LOCKED_MODE=true` put the pause hook
+  into Claude Code's managed settings as a drop-in file
+  (`managed-settings.d/tokentally.json`), which developers cannot remove:
+  from the .deb's postinst, the per-machine MSI, or the macOS tray ("Enable
+  locked mode…"). `TT_LOCKED_HOOKS_ONLY=true` also sets
+  `allowManagedHooksOnly`. Uninstalling removes the file. New commands:
+  `lock`, `unlock`.
+
 - M5: installers and releases. A `v*` tag builds the .deb, .msi, NSIS .exe
   and macOS .dmg (universal) and attaches them with the server tarball,
   `latest.json` and `SHA256SUMS` to a draft release; a second workflow pushes

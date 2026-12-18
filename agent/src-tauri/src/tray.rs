@@ -145,6 +145,40 @@ fn update_now(app: &AppHandle) {
     });
 }
 
+/// Runs `tokentally-agent lock` as administrator (macOS password prompt).
+fn enable_locked_mode(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<(), String> {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let exe = exe.to_string_lossy();
+            if exe.contains(['\'', '"', '\\']) {
+                return Err("the app's path contains quotes".into());
+            }
+            let script = format!(
+                "do shell script \"'{exe}' lock --if-built-locked\" with administrator privileges"
+            );
+            let status = std::process::Command::new("osascript")
+                .args(["-e", &script])
+                .status()
+                .map_err(|e| e.to_string())?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err("locked mode was not turned on".into())
+            }
+        })();
+        let message = match result {
+            Ok(()) => "Locked mode is on.".to_string(),
+            Err(err) => format!("Locked mode: {err}"),
+        };
+        tracing::info!("{message}");
+        *app.state::<AppState>().message.lock().unwrap() = Some(message);
+        // Let the hook guard see the change at once.
+        repair_hook(app.state::<AppState>());
+    });
+}
+
 #[tauri::command]
 fn get_view(state: State<'_, AppState>) -> View {
     view(&state)
@@ -288,6 +322,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     if let Some(update) = &update {
         items.push(update);
     }
+    // macOS has no installer step that runs as administrator, so locked mode
+    // is turned on from here, with the system's own password prompt.
+    let lock =
+        (cfg!(target_os = "macos") && config::LOCKED_MODE && !tokentally_core::locked::is_locked())
+            .then(|| MenuItem::with_id(app, "lock", "Enable locked mode…", true, None::<&str>))
+            .transpose()?;
+    if let Some(lock) = &lock {
+        items.push(lock);
+    }
     // Quit only when the build allows it: otherwise the agent keeps running
     // as long as the person is signed in (they can still see it in the tray).
     let quit = MenuItem::with_id(app, "quit", "Quit TokenTally", true, None::<&str>)?;
@@ -319,6 +362,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "sync" => sync_now(app.state::<AppState>()),
             "update" => update_now(app),
+            "lock" => enable_locked_mode(app),
             "repair" => repair_hook(app.state::<AppState>()),
             "details" => show_window(app),
             "quit" => app.exit(0),

@@ -44,6 +44,8 @@ pub struct Controls {
     data_dir: PathBuf,
     settings: SettingsFile,
     entry: Option<serde_json::Value>,
+    /// Claude Code's managed drop-in; when it holds our hook, this PC is locked.
+    managed: PathBuf,
     repair: Arc<AtomicBool>,
     state: State,
     hook_status: Option<String>,
@@ -70,6 +72,7 @@ impl Controls {
             claude_dir,
             data_dir,
             entry,
+            managed: crate::locked::dropin_path(),
             repair: Arc::new(AtomicBool::new(false)),
             state,
             hook_status: None,
@@ -90,6 +93,12 @@ impl Controls {
             crate::paths::data_dir(),
             entry,
         )
+    }
+
+    /// Uses another managed drop-in path (tests).
+    pub fn with_managed_dropin(mut self, path: PathBuf) -> Controls {
+        self.managed = path;
+        self
     }
 
     /// Set it to check and repair the hook now (tray "Repair").
@@ -117,6 +126,17 @@ impl Controls {
 
     /// Checks the hook entry and puts it back when it is missing.
     pub fn check_hook(&mut self, now: i64) {
+        // Locked mode: the hook is in managed settings. A copy in the user's
+        // settings would only run it twice, so it is taken out.
+        if crate::locked::holds_our_hook(&self.managed) {
+            match self.settings.uninstall() {
+                Ok(0) => {}
+                Ok(_) => tracing::info!("locked mode: removed the user-level copy of the hook"),
+                Err(e) => tracing::debug!("locked mode: {e}"),
+            }
+            self.set_hook_status(now, "locked", None);
+            return;
+        }
         let Some(entry) = self.entry.clone() else {
             self.set_hook_status(now, "failed", Some("this program's path is unknown".into()));
             return;

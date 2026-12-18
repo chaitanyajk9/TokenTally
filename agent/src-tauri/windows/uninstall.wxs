@@ -1,21 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  TokenTally MSI (per-machine): on uninstall, not on upgrade, run
-  "tokentally-agent.exe uninstall-user" as the person uninstalling, before the
-  files are removed. It takes out their pause hook, device token, data and
-  start-at-login entry. "Path" is the File Id the Tauri template gives the
-  main program. Referenced from tauri.conf.json through the component group.
+  TokenTally MSI (per-machine) custom actions. "Path" is the File Id the Tauri
+  template gives the main program. Pulled in through the component group,
+  which tauri.conf.json references.
+
+  - Install (and upgrade): "tokentally-agent.exe lock - -if-built-locked" as
+    SYSTEM. In a build made with TT_LOCKED_MODE=true it writes Claude Code's
+    managed settings drop-in (C:\Program Files\ClaudeCode\managed-settings.d\
+    tokentally.json); other builds do nothing.
+  - Uninstall (not upgrade): "uninstall-user" as the person uninstalling (their
+    hook, device token, data and start-at-login entry), then "unlock" as
+    SYSTEM, before the files are removed.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
+    <CustomAction Id="TokenTallyLock"
+                  FileKey="Path"
+                  ExeCommand="lock --if-built-locked"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
     <CustomAction Id="TokenTallyUninstallUser"
                   FileKey="Path"
                   ExeCommand="uninstall-user"
                   Execute="deferred"
                   Impersonate="yes"
                   Return="ignore" />
+    <CustomAction Id="TokenTallyUnlock"
+                  FileKey="Path"
+                  ExeCommand="unlock"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="TokenTallyLock" After="InstallFiles">
+        <![CDATA[NOT REMOVE]]>
+      </Custom>
       <Custom Action="TokenTallyUninstallUser" Before="RemoveFiles">
+        <![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]>
+      </Custom>
+      <Custom Action="TokenTallyUnlock" After="TokenTallyUninstallUser">
         <![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]>
       </Custom>
     </InstallExecuteSequence>

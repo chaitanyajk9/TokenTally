@@ -13,6 +13,7 @@ pub mod events;
 pub mod fsutil;
 pub mod hook;
 pub mod identity;
+pub mod locked;
 pub mod logout;
 pub mod paths;
 pub mod policy;

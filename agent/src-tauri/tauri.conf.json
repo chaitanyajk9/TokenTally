@@ -48,7 +48,8 @@
         "files": {
           "/etc/xdg/autostart/tokentally-agent.desktop": "linux/autostart.desktop"
         },
-        "preRemoveScript": "linux/prerm.sh"
+        "preRemoveScript": "linux/prerm.sh",
+        "postInstallScript": "linux/postinst.sh"
       }
     },
     "windows": {

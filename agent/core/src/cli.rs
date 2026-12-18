@@ -322,3 +322,27 @@ pub fn uninstall_user() -> Vec<String> {
     ));
     done
 }
+
+/// `tokentally-agent lock [--if-built-locked]` and `unlock` (administrator).
+pub fn lock(args: &[String]) -> ExitCode {
+    report(crate::locked::lock(
+        args.iter().any(|a| a == "--if-built-locked"),
+    ))
+}
+
+pub fn unlock() -> ExitCode {
+    report(crate::locked::unlock())
+}
+
+fn report(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(message) => {
+            println!("{message}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::from(1)
+        }
+    }
+}

@@ -16,6 +16,8 @@ fn main() -> ExitCode {
         Some("sync") => cli::sync(Box::new(Controls::for_this_program())),
         Some("repair-hook") => cli::repair_hook(),
         Some("remove-hook") => cli::remove_hook(),
+        Some("lock") => cli::lock(&args[1..]),
+        Some("unlock") => cli::unlock(),
         _ => {
             eprintln!(
                 "usage: tokentally-agent --headless | setup [--pc-name N] [--developer N] | status | sync | hook EVENT | repair-hook | remove-hook"
