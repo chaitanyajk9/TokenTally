@@ -34,9 +34,24 @@ pub fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// On Linux the .deb starts TokenTally for everyone from /etc/xdg/autostart,
-/// so a per-person entry would only duplicate it.
+/// The .deb (/etc/xdg/autostart) and the per-machine MSI (HKLM Run key)
+/// start TokenTally for everyone, so a per-person entry would only duplicate it.
 pub fn system_autostart() -> bool {
-    cfg!(target_os = "linux")
-        && std::path::Path::new("/etc/xdg/autostart/tokentally-agent.desktop").exists()
+    if cfg!(target_os = "linux") {
+        return std::path::Path::new("/etc/xdg/autostart/tokentally-agent.desktop").exists();
+    }
+    if cfg!(windows) {
+        return std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                AUTOSTART_NAME,
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+    }
+    false
 }

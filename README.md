@@ -1,12 +1,98 @@
 # TokenTally
 
-TokenTally lets a small company see how its developers use **Claude Code**:
-tokens recorded per developer, project and model, PC health, and (for the
-admin) pause, resume and log out. It records usage **metadata only**, never
-prompts, replies or code.
+TokenTally shows a small company how its developers use **Claude Code**.
+The dashboard shows:
 
-- `agent/`: tray app for Ubuntu, Windows and macOS (Tauri, Rust)
-- `server/`: zero-dependency Node.js server and dashboard
-- `docs/`: [architecture](docs/ARCHITECTURE.md) and guides
+- tokens recorded per developer, project folder, chat and model
+- who is working right now
+- the health of every PC
 
-Work in progress. See [CHANGELOG.md](CHANGELOG.md).
+An administrator can also **pause** a developer, **resume** them, or **log a
+PC out** of Claude Code.
+
+It records **usage metadata only**: token counts, model names, times, and
+project folder names. It never reads, stores or sends prompts, Claude's
+replies, code, file contents, or tool input and output. See
+[docs/PRIVACY.md](docs/PRIVACY.md) for the full list.
+
+The figures are *tokens recorded*. They are not your Claude plan's usage
+limit or what is left of it.
+
+## How it works
+
+```
+ Each developer's PC                                   One office server
+┌──────────────────────────────────────────┐        ┌──────────────────────────┐
+│ Claude Code                               │        │ TokenTally server        │
+│   writes transcripts ──────┐              │        │ (Node.js, one SQLite DB) │
+│   runs the pause hook ◄─┐  │              │  HTTP  │                          │
+│                         │  ▼              │ ─────► │  /api/v1  device API     │
+│ TokenTally agent (tray)                   │ ◄───── │  /        dashboard      │
+│   reads usage numbers only from           │ policy │  /updates agent updates  │
+│   the transcripts, queues them on disk,   │        └────────────┬─────────────┘
+│   sends them; keeps policy.json for the   │                     │
+│   hook; checks the hook every minute      │              admin's browser
+└──────────────────────────────────────────┘
+```
+
+- **Agent** ([agent/](agent/)): a tray app for Ubuntu, Windows and macOS,
+  built with Tauri and Rust. It reads token counts from Claude Code's local
+  transcript files and sends them to the server. It also keeps a Claude Code
+  `UserPromptSubmit` hook in place, which blocks new prompts while the
+  developer is paused. It also runs headless with `--headless`.
+- **Server** ([server/](server/)): Node.js 22.13 or newer, with no
+  dependencies. It stores everything in one SQLite file and serves the
+  dashboard. The pages are Live, Usage, Projects, Developers, PCs, Controls
+  and Audit.
+- **Releases** ([.github/workflows/](.github/workflows/)): pushing a tag
+  builds the installers (`.deb`, `.msi`, `.exe`, `.dmg`), a server tarball
+  and a Docker image.
+
+## Quick start
+
+1. **Start the server** on a machine the PCs can reach:
+   ```bash
+   cd server
+   export TT_ADMIN_PASSWORD='a long password, 12 characters or more'
+   npm start          # http://<server>:3000
+   ```
+   For a lasting setup, see [docs/DEPLOY-SERVER.md](docs/DEPLOY-SERVER.md).
+2. **Build the installers** with your server's address baked in. Set the
+   repository variable `TT_SERVER_URL` and push a tag such as `v0.1.0`. See
+   [docs/RELEASE.md](docs/RELEASE.md). **Keep the repository private:** the
+   installers contain the server address.
+3. **Install the agent** on each PC. Each developer enters their name once.
+   See [docs/INSTALL-AGENT.md](docs/INSTALL-AGENT.md).
+4. **Open the dashboard** and log in with the admin password. See
+   [docs/ADMIN-GUIDE.md](docs/ADMIN-GUIDE.md).
+
+## Documents
+
+| Document | For |
+| --- | --- |
+| [DEPLOY-SERVER](docs/DEPLOY-SERVER.md) | Running the server: Ubuntu, Docker, Windows Server, macOS, HTTPS, backups |
+| [INSTALL-AGENT](docs/INSTALL-AGENT.md) | Installing and removing the agent on each OS |
+| [ADMIN-GUIDE](docs/ADMIN-GUIDE.md) | Dashboard pages, pause, resume, log out, PC health, rollout |
+| [RELEASE](docs/RELEASE.md) | GitHub setup, building and publishing a release |
+| [PRIVACY](docs/PRIVACY.md) | For developers: exactly what is and isn't collected |
+| [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) | Offline PCs, missing usage, hook removed, server unreachable |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Design, data flow, schemas and API |
+
+## Development
+
+```bash
+# Server
+cd server && npm test
+
+# Agent (Rust 1.85+; on Linux install the Tauri system packages first, see CI)
+cd agent/ui && npm ci && npm run build && cd ../..
+cargo test --workspace
+cargo run -p tokentally-agent -- --help
+
+# End to end: a real server, the agent, made-up transcripts
+cargo build -p tokentally-agent -p tokentally-core --bins
+node scripts/e2e.mjs target/debug/tokentally-agent
+```
+
+Debug builds accept `TT_SERVER_URL` at run time. Release builds use only the
+address they were built with. [CHANGELOG.md](CHANGELOG.md) lists what changed.

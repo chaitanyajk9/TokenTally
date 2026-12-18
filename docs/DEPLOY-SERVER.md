@@ -1,0 +1,463 @@
+# Deploying the TokenTally server
+
+The server is one Node.js program with no npm packages. It keeps all its data in a single SQLite
+file. It receives usage reports from the PCs and serves the dashboard.
+
+Pick **one** of the ways below. Ubuntu with systemd is the recommended way.
+
+- [Before you start](#before-you-start)
+- [Ubuntu with systemd (recommended)](#ubuntu-with-systemd-recommended)
+- [Docker and Docker Compose](#docker-and-docker-compose)
+- [Windows Server (NSSM service)](#windows-server-nssm-service)
+- [macOS (launchd)](#macos-launchd)
+- [Settings reference](#settings-reference)
+- [Backup and restore](#backup-and-restore)
+- [Upgrading](#upgrading)
+- [Importing the old ClaudeWatch database](#importing-the-old-claudewatch-database)
+- [Optional: HTTPS with Caddy or nginx](#optional-https-with-caddy-or-nginx)
+
+---
+
+## Before you start
+
+You need:
+
+| | |
+|---|---|
+| A machine that is always on | It must be reachable from every developer PC, for example `192.168.2.5`. |
+| Node.js **22.13 or newer** | Check with `node --version`. Not needed for Docker. |
+| One TCP port | 3000 by default. |
+| The server files | Download `tokentally-server-x.y.z.tar.gz` from the GitHub release. You can also use the `server/` folder of the repository. |
+
+**The server address is built into the agent installers.** The address you choose here must
+match the `TT_SERVER_URL` the installers were built with (see [RELEASE.md](RELEASE.md)), for
+example `http://192.168.2.5:3000`. If you move the server, you must build new installers.
+
+Choose two passwords of **at least 12 characters**:
+
+- **Admin password** (`TT_ADMIN_PASSWORD`): can do everything, including pause and log out.
+- **Viewer password** (`TT_VIEWER_PASSWORD`, optional): can see the reports but change nothing.
+
+The server will not start without an admin password.
+
+---
+
+## Ubuntu with systemd (recommended)
+
+All commands run as an administrator (`sudo`).
+
+### 1. Install Node.js 22 or newer
+
+```bash
+node --version          # if it prints v22.13 or later, skip to step 2
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+```
+
+### 2. Create a user and folders
+
+The server runs as its own user with no login shell. It can only write to its data folder.
+
+```bash
+sudo useradd --system --home /var/lib/tokentally --shell /usr/sbin/nologin tokentally
+sudo mkdir -p /opt/tokentally /var/lib/tokentally/backups /var/lib/tokentally/updates /etc/tokentally
+sudo chown -R tokentally:tokentally /var/lib/tokentally
+```
+
+| Folder | What is in it |
+|---|---|
+| `/opt/tokentally` | The program (owned by root, so it cannot change itself) |
+| `/var/lib/tokentally` | The database, daily backups and agent update files |
+| `/etc/tokentally` | The settings file with the passwords |
+
+### 3. Put the program in place
+
+```bash
+cd /tmp
+tar -xzf tokentally-server-0.1.0.tar.gz
+sudo cp -r tokentally-server-0.1.0/. /opt/tokentally/
+```
+
+### 4. Write the settings file
+
+```bash
+sudo nano /etc/tokentally/server.env
+```
+
+Paste this, and change the passwords:
+
+```ini
+PORT=3000
+HOST=0.0.0.0
+TT_DB=/var/lib/tokentally/tokentally.db
+TT_BACKUP_DIR=/var/lib/tokentally/backups
+TT_BACKUP_KEEP_DAYS=30
+TT_UPDATES_DIR=/var/lib/tokentally/updates
+TT_ADMIN_PASSWORD=change-me-to-a-long-password
+TT_VIEWER_PASSWORD=another-long-password
+# TT_ENROLLMENT_TOKEN=          only if the installers were built with one
+# TT_REQUIRE_APPROVAL=true      approve each new PC on the dashboard
+```
+
+Only root can read the file, because it holds the passwords:
+
+```bash
+sudo chown root:root /etc/tokentally/server.env
+sudo chmod 600 /etc/tokentally/server.env
+```
+
+### 5. Create the service
+
+```bash
+sudo nano /etc/systemd/system/tokentally.service
+```
+
+```ini
+[Unit]
+Description=TokenTally server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tokentally
+Group=tokentally
+WorkingDirectory=/opt/tokentally
+EnvironmentFile=/etc/tokentally/server.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning src/index.mjs
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the program can only write to its data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/tokentally
+
+[Install]
+WantedBy=multi-user.target
+```
+
+If `which node` prints a different path, use that path in `ExecStart`.
+
+Start it, and make it start at boot:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now tokentally
+sudo systemctl status tokentally
+```
+
+### 6. Open the firewall
+
+```bash
+sudo ufw allow 3000/tcp
+```
+
+To accept only your office network, use this instead:
+
+```bash
+sudo ufw allow from 192.168.2.0/24 to any port 3000 proto tcp
+```
+
+### 7. Check it works
+
+```bash
+curl http://localhost:3000/healthz
+```
+
+This should print a short JSON answer containing `"ok":true`. Then open `http://192.168.2.5:3000` in a
+browser on another PC and sign in with the admin password.
+
+### Logs
+
+```bash
+sudo journalctl -u tokentally -f            # follow live
+sudo journalctl -u tokentally --since today # today only
+```
+
+The log shows start-up, sign-ins, backups and errors. It never contains passwords or tokens.
+
+---
+
+## Docker and Docker Compose
+
+Each release publishes an image to the GitHub Container Registry for amd64 and arm64:
+`ghcr.io/<owner>/tokentally-server`. The repository is private, so sign in first with a GitHub
+token that has `read:packages`:
+
+```bash
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-github-user> --password-stdin
+```
+
+The image keeps everything (database, backups, update files) in `/data`. Mount a volume there so
+your data survives upgrades. It runs as an unprivileged user and has a health check.
+
+### docker run
+
+```bash
+docker run -d --name tokentally --restart unless-stopped \
+  -p 3000:3000 \
+  -v tokentally-data:/data \
+  -e TT_ADMIN_PASSWORD='change-me-to-a-long-password' \
+  -e TT_VIEWER_PASSWORD='another-long-password' \
+  ghcr.io/<owner>/tokentally-server:latest
+```
+
+### Docker Compose
+
+`compose.yaml`:
+
+```yaml
+services:
+  tokentally:
+    image: ghcr.io/<owner>/tokentally-server:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - tokentally-data:/data
+    env_file: server.env   # TT_ADMIN_PASSWORD=..., TT_VIEWER_PASSWORD=...
+volumes:
+  tokentally-data:
+```
+
+```bash
+chmod 600 server.env
+docker compose up -d
+docker compose logs -f
+```
+
+Backups are on by default in the image (`/data/backups`, 30 days).
+
+**To build the image yourself** instead of pulling it: `docker build -t tokentally-server server/`.
+
+---
+
+## Windows Server (NSSM service)
+
+1. Install **Node.js 22 LTS or newer** from <https://nodejs.org> (the Windows Installer).
+2. Unpack `tokentally-server-x.y.z.tar.gz` to `C:\TokenTally\server`. Windows 10 and later
+   can unpack it from a command prompt with `tar -xzf tokentally-server-x.y.z.tar.gz`.
+3. Create the data folder `C:\TokenTally\data`.
+4. Download **NSSM** from <https://nssm.cc> and put `nssm.exe` somewhere on the PATH.
+5. Open an **administrator** command prompt and run:
+
+```bat
+nssm install TokenTally "C:\Program Files\nodejs\node.exe" "--disable-warning=ExperimentalWarning src\index.mjs"
+nssm set TokenTally AppDirectory C:\TokenTally\server
+nssm set TokenTally AppEnvironmentExtra ^
+  PORT=3000 ^
+  TT_DB=C:\TokenTally\data\tokentally.db ^
+  TT_BACKUP_DIR=C:\TokenTally\data\backups ^
+  TT_UPDATES_DIR=C:\TokenTally\data\updates ^
+  TT_ADMIN_PASSWORD=change-me-to-a-long-password ^
+  TT_VIEWER_PASSWORD=another-long-password
+nssm set TokenTally AppStdout C:\TokenTally\data\server.log
+nssm set TokenTally AppStderr C:\TokenTally\data\server.log
+nssm set TokenTally AppRotateFiles 1
+nssm set TokenTally AppRotateBytes 5000000
+nssm start TokenTally
+```
+
+6. Open the port in the firewall:
+
+```bat
+netsh advfirewall firewall add rule name="TokenTally" dir=in action=allow protocol=TCP localport=3000
+```
+
+7. Restrict the data folder so only administrators and the service can read it, because the NSSM
+   settings in the registry and the database are sensitive. By default the service runs as
+   LocalSystem. You can change that with `nssm set TokenTally ObjectName`.
+
+To see or change settings later, run `nssm edit TokenTally`.
+
+---
+
+## macOS (launchd)
+
+1. Install Node.js 22 or newer (`brew install node@22`, or the installer from nodejs.org).
+2. Unpack the server to `/usr/local/tokentally` and create `/usr/local/var/tokentally`.
+3. Create `/Library/LaunchDaemons/com.tokentally.server.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.tokentally.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/opt/node@22/bin/node</string>
+    <string>--disable-warning=ExperimentalWarning</string>
+    <string>src/index.mjs</string>
+  </array>
+  <key>WorkingDirectory</key><string>/usr/local/tokentally</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key><string>3000</string>
+    <key>TT_DB</key><string>/usr/local/var/tokentally/tokentally.db</string>
+    <key>TT_BACKUP_DIR</key><string>/usr/local/var/tokentally/backups</string>
+    <key>TT_UPDATES_DIR</key><string>/usr/local/var/tokentally/updates</string>
+    <key>TT_ADMIN_PASSWORD</key><string>change-me-to-a-long-password</string>
+  </dict>
+  <key>UserName</key><string>_tokentally</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/usr/local/var/tokentally/server.log</string>
+  <key>StandardErrorPath</key><string>/usr/local/var/tokentally/server.log</string>
+</dict>
+</plist>
+```
+
+Use the path that `which node` prints. Create the `_tokentally` user, or remove the `UserName`
+lines to run as root, which is less safe. Then:
+
+```bash
+sudo chown root:wheel /Library/LaunchDaemons/com.tokentally.server.plist
+sudo chmod 600 /Library/LaunchDaemons/com.tokentally.server.plist   # it holds the password
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.tokentally.server.plist
+```
+
+macOS asks whether `node` may accept incoming connections the first time. Click **Allow**.
+
+---
+
+## Settings reference
+
+All settings are environment variables. `.env.example` in the release lists them with comments.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TT_ADMIN_PASSWORD` | (required) | Admin password, 12+ characters |
+| `TT_VIEWER_PASSWORD` | none | Read-only password, 12+ characters, different from the admin one |
+| `PORT` / `HOST` | `3000` / `0.0.0.0` | Where the server listens |
+| `TT_DB` | `./data/tokentally.db` | The database file. Its folder is created if missing. |
+| `TT_BACKUP_DIR` | none (no backups) | Folder for daily backups. **Set this.** |
+| `TT_BACKUP_KEEP_DAYS` | `30` | Days of backups to keep |
+| `TT_UPDATES_DIR` | `./updates` | Folder served at `/updates/` for agent self-update |
+| `TT_ENROLLMENT_TOKEN` | none | Shared secret a new PC must send. It must match the installers' build. |
+| `TT_REQUIRE_APPROVAL` | `false` | `true`: each new PC waits for an admin to approve it |
+| `TT_BASE_PATH` | `/api` | Address prefix of the old ClaudeWatch extension's reports |
+| `TT_TRUST_PROXY` | `false` | `true` **only** behind a reverse proxy (see HTTPS below) |
+
+The old `CLAUDEWATCH_*` names (`CLAUDEWATCH_DB`, `CLAUDEWATCH_ADMIN_PASSWORD`, …) still work, so
+an existing ClaudeWatch host can switch before renaming its variables.
+
+---
+
+## Backup and restore
+
+**Backups are off until you set `TT_BACKUP_DIR`.** The systemd and Docker setups above turn them
+on.
+
+When it is on, the server writes one consistent copy per day while it keeps running, named
+`tokentally-YYYY-MM-DD.db`. It deletes copies older than `TT_BACKUP_KEEP_DAYS`. Copy that folder
+to another machine regularly, for example with a nightly `rsync`, so a failed disk does not take
+the backups with it.
+
+**To restore** (Ubuntu example):
+
+```bash
+sudo systemctl stop tokentally
+cd /var/lib/tokentally
+sudo -u tokentally mv tokentally.db tokentally.db.broken
+sudo rm -f tokentally.db-wal tokentally.db-shm
+sudo -u tokentally cp backups/tokentally-2026-12-17.db tokentally.db
+sudo systemctl start tokentally
+```
+
+While the server is stopped, the PCs lose nothing: each agent keeps its reports on disk until the
+server confirms them. Reports the server confirmed **after** the backup was taken are not sent
+again, so that usage is missing from the restored database. Always restore the newest
+backup.
+
+---
+
+## Upgrading
+
+1. Read the release notes in `CHANGELOG.md`.
+2. Stop the server, replace the program files, and start it again. The database is upgraded
+   automatically on start.
+
+```bash
+sudo systemctl stop tokentally
+sudo cp -r tokentally-server-0.2.0/. /opt/tokentally/
+sudo systemctl start tokentally
+```
+
+Docker: `docker compose pull && docker compose up -d`.
+
+To roll back, put the old files back and restore the backup taken before the upgrade. A newer
+database cannot be opened by an older server.
+
+To deliver a **new agent** version to the PCs, see "Publish the update" in
+[RELEASE.md](RELEASE.md).
+
+---
+
+## Importing the old ClaudeWatch database
+
+This copies every PC, session and usage figure from the ClaudeWatch server, so the new dashboard
+starts with all the old history. Old extension PCs keep reporting without any change, because
+the TokenTally server also accepts the extension's reports.
+
+1. Install the TokenTally server, but **do not start it yet**. If you already started it, stop
+   it, and make sure it has no PCs yet. The import refuses to overwrite a database that holds
+   PCs.
+2. Run the import. The old server may keep running, because its database is only read:
+
+```bash
+cd /opt/tokentally
+sudo -u tokentally node --disable-warning=ExperimentalWarning scripts/import.mjs \
+  /path/to/claudewatch.db --to /var/lib/tokentally/tokentally.db
+```
+
+The import prints how many rows it copied from each table.
+
+3. Stop the old ClaudeWatch server, and start TokenTally on **the same address and port**, so the
+   extensions keep reaching it.
+4. Open the dashboard and check the Usage page matches the old one.
+
+---
+
+## Optional: HTTPS with Caddy or nginx
+
+On a trusted office network, plain HTTP is acceptable. To add HTTPS, put a reverse proxy in front
+of the server. Then:
+
+- Set `HOST=127.0.0.1`, so only the proxy can reach Node.
+- Set `TT_TRUST_PROXY=true`, so sign-in cookies are marked secure and the real client address
+  is logged. **Never** set this without a proxy, or anyone could fake their address.
+- Build the installers with the `https://` address as `TT_SERVER_URL`.
+
+**Caddy** (`/etc/caddy/Caddyfile`). Caddy gets certificates automatically for a public name, or
+uses its own local CA with `tls internal`:
+
+```
+tokentally.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+**nginx**:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name tokentally.example.com;
+    ssl_certificate     /etc/ssl/tokentally/fullchain.pem;
+    ssl_certificate_key /etc/ssl/tokentally/privkey.pem;
+
+    client_max_body_size 2m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+With a certificate from a private CA, every PC must trust that CA, or the agent cannot connect.

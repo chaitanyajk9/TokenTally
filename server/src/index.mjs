@@ -237,7 +237,7 @@ export function createServer(ctx) {
           serveFile(res, PUBLIC_DIR, route);
           return log(res.statusCode);
         }
-        if (!readWebSession(ctx.db, req)) {
+        if (!readWebSession(ctx, req)) {
           redirect(res, '/login');
           return log(302);
         }

@@ -509,7 +509,9 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 
 ### Security
 - **Cookie:** `tt_session`, HttpOnly, SameSite=Strict, `Secure` when the request is HTTPS
-  (directly or via `TT_TRUST_PROXY`). It lasts 12 h, sliding.
+  (directly or via `TT_TRUST_PROXY`). It lasts 12 h, sliding. The database stores only an
+  HMAC-SHA-256 of the cookie, keyed by a hash of the current passwords, so changing a password and
+  restarting signs every session out.
 - **CSRF:** every POST under `/admin` and `/auth` requires the `x-csrf-token` header to match the
   session's token, **and** an `Origin` header matching the server's host.
 - **Login rate limit:** 5 failures per 15 minutes per IP (the real client IP comes from
@@ -530,7 +532,7 @@ They store `client_kind='extension'`, and the takeover rules in section 6 apply.
 | **Usage** | ClaudeWatch `periodUsage` and `renderUsage`, ported | Week, Month, All time, Ranking and Usage by model. Weeks run Tuesday to Monday. The cache-share note is kept. Wording is always "tokens recorded". |
 | **Projects** (new) | `usage_rows` within `[from, to)` | Developer → project (`basename(cwd)`) → chat. A chat is labelled with its start time, git branch and a short session ID. **No AI title**: Claude Code's `ai-title` is derived from the content (rule 1). Each row shows the 4 token types, replies, models, and first/last activity. Hiding is applied bottom-up: a chat with 0 replies and 0 tokens is hidden, then any project and any developer with no visible children. |
 | **PCs (health)** (new) | `devices` | Shows developer, OS, client (agent or extension), version, last seen, hook status, logged in, backlog and paused. A row is red if it is offline > 10 min during working hours, the hook was removed, it is logged out while paused is false, the backlog is > 500, or it has dropped events. It is flagged "silent ≥ 2 working days" when the last event is ≥ 2 weekdays (Mon–Fri) old. This **replaces** ClaudeWatch's "Developers" page. |
-| **Controls** (admin) | | Per developer: Pause/Resume with an optional message. Per PC: Log out (with a confirm dialog) and Remove PC (with a confirm dialog). Pending-approval PCs also get Approve/Block (kept from ClaudeWatch). |
+| **Controls** (admin) | | Per developer: Pause/Resume with an optional message. Per PC: Log out (with a confirm dialog) and Remove PC (with a confirm dialog). Pending-approval PCs get Approve/Block, approved PCs Block (with a confirm dialog), blocked PCs Unblock. |
 | **Audit log** (new) | `audit` | Time, actor (`admin` / `viewer` / device name), action, target and result. Paginated. |
 
 ---

@@ -1,0 +1,230 @@
+# TokenTally admin guide
+
+This guide is for the people who run TokenTally: who sign in to the dashboard, pause developers,
+and look after the PCs. To set it up, see [DEPLOY-SERVER.md](DEPLOY-SERVER.md) and
+[INSTALL-AGENT.md](INSTALL-AGENT.md).
+
+- [Signing in](#signing-in)
+- [The dashboard pages](#the-dashboard-pages)
+- [What the numbers mean](#what-the-numbers-mean)
+- [Pausing and resuming a developer](#pausing-and-resuming-a-developer)
+- [Logging a PC out of Claude Code](#logging-a-pc-out-of-claude-code)
+- [Approving, blocking and removing PCs](#approving-blocking-and-removing-pcs)
+- [PC health](#pc-health)
+- [Fail open, fail closed](#fail-open-fail-closed)
+- [Locked mode](#locked-mode)
+- [Moving from the ClaudeWatch extension](#moving-from-the-claudewatch-extension)
+- [The audit log](#the-audit-log)
+
+---
+
+## Signing in
+
+Open the server address in a browser, for example `http://192.168.2.5:3000`.
+
+| Password | Can |
+|---|---|
+| Admin (`TT_ADMIN_PASSWORD`) | See everything, pause and resume, log PCs out, approve, block and remove PCs |
+| Viewer (`TT_VIEWER_PASSWORD`) | See every page except Controls. Change nothing. |
+
+Developers don't need a password. **Open my dashboard** in their tray menu opens a page with only
+their own usage. That link works once and expires after 60 seconds.
+
+To change a password, change it in the server's settings and restart the server. Everyone,
+including viewers and developers, is then signed out.
+
+---
+
+## The dashboard pages
+
+| Page | What it shows |
+|---|---|
+| **Live** | Who is using Claude Code today, and whether each session is working or idle |
+| **Usage** | Tokens recorded per developer by week (Tuesday to Monday), month or all time, a ranking, and usage by model |
+| **Developers** | Every PC with its developer, status, sessions today and tokens recorded this week |
+| **Projects** | For a date range: developer → project folder → each chat, with its start time, git branch, token types, replies and models. Chats are not titled, because titles would come from the conversation. |
+| **PCs** | Every PC with its health (see [PC health](#pc-health)) |
+| **Controls** (admin) | Pause and resume per developer; log out, approve, block and remove per PC |
+| **Audit** | Every admin action and its result |
+
+A project is shown by its **folder name only** (for example `billing-api`), never the full path.
+
+---
+
+## What the numbers mean
+
+TokenTally shows **tokens recorded**: the token counts Claude Code wrote on each PC, added up.
+It is **not** your plan's quota or limit. Anthropic does not publish how quota is worked out,
+and it may count things differently. Use TokenTally to compare people, projects and weeks with
+each other, not to predict when a limit will be reached.
+
+The four token types are:
+
+| Type | Meaning |
+|---|---|
+| Input | New text sent to the model |
+| Output | Text the model wrote |
+| Cache write | Context stored for reuse |
+| Cache read | Stored context reused. Usually the biggest number, and much cheaper than input. |
+
+Work done by Claude Code's helper agents (subagents) counts under the chat that started them.
+
+---
+
+## Pausing and resuming a developer
+
+A pause stops one developer sending **new prompts** to Claude Code, on every PC they use.
+
+1. Open **Controls**.
+2. Find the developer, optionally type a message (up to 300 characters), and click **Pause**.
+3. Confirm.
+
+Within about a minute, each of their PCs picks up the pause. When they next send a prompt, Claude
+Code refuses it and shows:
+
+> Paused by your manager. *your message*
+
+A reply that is already being written finishes, and nothing else on the PC changes. To lift the
+pause, click **Resume**. That also takes effect within about a minute.
+
+**Things to know:**
+
+- The pause is per **developer name**, so it covers every PC registered under that name.
+  Spelling counts, but upper and lower case don't.
+- It works only on PCs running the **TokenTally agent**. PCs that still run the old ClaudeWatch
+  extension cannot be paused. The PCs page marks them.
+- If a PC is switched off, it picks up the pause when it next starts.
+- The pause works through a hook in Claude Code's settings. A developer could remove it, but
+  the agent puts it back within a minute, and the PCs page shows "Pause hook was removed and put
+  back". [Locked mode](#locked-mode) stops this entirely.
+- If a pause has not reached a PC after 3 minutes, the PCs page shows "Pause not applied on this
+  PC".
+
+---
+
+## Logging a PC out of Claude Code
+
+This signs Claude Code out on one PC. Use it when a PC changes hands, a laptop is lost, or
+someone leaves.
+
+1. Open **Controls**, find the PC, and click **Log out**. Confirm.
+2. The button changes to "Log out waiting for the PC", then "Log out in progress".
+3. The result appears on the **Audit** page, and under the PC: "Last log out …: done" or
+   "failed".
+
+On the PC, the agent runs Claude Code's own `claude auth logout`, and then deletes Claude Code's
+saved sign-in (`~/.claude/.credentials.json`, or the macOS Keychain item). The developer must
+sign in to Claude Code again to use it. TokenTally keeps running.
+
+TokenTally **never** reads, copies or sends anyone's Claude sign-in. It can only delete it on that
+PC, when you ask. If the PC is switched off, the log out happens when it next starts.
+
+A log out does not stop someone signing in again. To keep someone out, **pause** them as well.
+
+---
+
+## Approving, blocking and removing PCs
+
+**New PCs** join on their own when the agent is installed. If the server runs with
+`TT_REQUIRE_APPROVAL=true`, a new PC shows "Waiting for approval" on **Controls** instead. Click
+**Approve** or **Block**. If the installers were built with an enrolment token, only they can
+register at all.
+
+**Block** stops a PC reporting usage. Its usage so far is kept. A blocked PC cannot register
+again until you click **Unblock**.
+
+**Remove PC** deletes the PC **and all usage recorded from it**. This cannot be undone. Use it
+only for test PCs or mistakes. If TokenTally is still installed on that PC, it registers again as
+a new PC. To keep a retired PC's history, leave it, or block it.
+
+---
+
+## PC health
+
+The **PCs** page lists every PC. A red row has a problem:
+
+| Problem | What to do |
+|---|---|
+| Silent for N working days / Never reported | The PC is off, the agent is not running, or it can't reach the server. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#a-pc-is-offline-or-silent). |
+| Pause hook removed | Someone removed the hook and the agent could not put it back. Ask them to click **Repair Claude Code connection**, or use locked mode. |
+| Pause hook could not be installed | The agent cannot write Claude Code's settings file, usually because the file is broken. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md#hook-removed-or-could-not-be-installed). |
+| N events lost (queue full) | The PC was offline so long that its backlog filled up, and the oldest reports were dropped. |
+| N events waiting to be sent | The PC is collecting but cannot send. Check its connection to the server. |
+| Paused, but this PC runs the old extension | Install the TokenTally agent on that PC. |
+| Pause / Resume not applied on this PC | The PC reported in but did not pick up the change. Check its version, and that it can reach the server. |
+| Last log out failed | The detail is on the Audit page. Try again, or sign out by hand on the PC. |
+
+Warnings (yellow) need no action: "Waiting for approval", and "Pause hook was removed and put
+back".
+
+---
+
+## Fail open, fail closed
+
+The pause depends on each PC knowing whether its developer is paused. A PC asks the server every
+30 seconds and remembers the answer. If the PC cannot reach the server:
+
+- **Fail open** (the default): the PC keeps using the last answer for up to 72 hours
+  (`TT_POLICY_MAX_AGE_HOURS`), then lets prompts through. Someone working offline is never
+  blocked by mistake. Someone paused stays paused for those 72 hours.
+- **Fail closed** (`TT_FAIL_CLOSED=true` at build time): when the answer is missing or too old,
+  prompts are blocked until the PC reaches the server again. This is safer for control, but a
+  server outage then stops everyone.
+
+Both settings are built into the installers (see [RELEASE.md](RELEASE.md)).
+
+---
+
+## Locked mode
+
+Normally the pause hook lives in each developer's own Claude Code settings, where they can edit
+it. **Locked mode** puts it in Claude Code's **managed settings** instead. That is a system file
+only an administrator can change, and Claude Code always obeys it.
+
+| PC | How locked mode is turned on |
+|---|---|
+| Ubuntu `.deb` | Automatically on install, if built with `TT_LOCKED_MODE=true` |
+| Windows `.msi` | Automatically on install, if built with `TT_LOCKED_MODE=true` |
+| Windows `.exe` | Not possible: it installs without admin rights |
+| macOS | Tray menu → **Enable locked mode…** (asks for an admin password) |
+| Any, by hand | `sudo tokentally-agent lock` (Windows: an administrator prompt) |
+
+When locked, the PCs page shows the hook as "locked". Uninstalling the `.deb` or `.msi` turns
+locked mode off. On macOS, run `sudo … tokentally-agent unlock` (see
+[INSTALL-AGENT.md](INSTALL-AGENT.md#uninstalling)).
+
+`TT_LOCKED_HOOKS_ONLY=true` goes further. It also turns off every hook and plugin hook the
+developers set up themselves. Only use it if your company policy requires it, and tell the
+developers first.
+
+---
+
+## Moving from the ClaudeWatch extension
+
+TokenTally replaces the ClaudeWatch VS Code extension. The old extensions keep working against
+the TokenTally server, so you can switch one PC at a time.
+
+1. **Move the server.** Import the old database and run TokenTally on the same address and port
+   (see [DEPLOY-SERVER.md](DEPLOY-SERVER.md#importing-the-old-claudewatch-database)). Nothing
+   changes on the PCs, and all old history is kept.
+2. **Install the agent** on each PC (see [INSTALL-AGENT.md](INSTALL-AGENT.md)). Use the same
+   developer name as before, so their history lines up.
+3. **Nothing is counted twice.** While both run on one PC, the agent takes over each chat from the
+   extension, and the extension's figures for that chat are replaced by the agent's. This works
+   when both report the same computer name, which they do on the same PC. The agent's figures
+   also include helper-agent (subagent) usage, so a developer's totals can go up slightly after
+   the switch. That is the more accurate number.
+4. **Remove the extension** from VS Code on that PC when you are ready. Until then it is
+   harmless.
+5. On the **PCs** page, the "client" column shows which PCs still run the extension. The old
+   extension PC entries stop reporting and become silent. Block them once the agent is
+   reporting, so they stop being flagged.
+
+---
+
+## The audit log
+
+The **Audit** page records every admin action: sign-ins, pauses and resumes, log outs and their
+results, approvals, blocks, removals and refused registrations. It shows the time, who did it
+(admin, viewer, or the PC), the action, the target and the result. Entries cannot be edited or
+deleted from the dashboard.

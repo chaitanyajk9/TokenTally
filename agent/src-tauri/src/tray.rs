@@ -388,8 +388,12 @@ pub fn run(minimized: bool) {
     }
     let result = builder
         // A second launch shows the running instance's window instead.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_window(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A second start at login (two autostart entries) stays quiet; a
+            // person opening the app again sees the window.
+            if !args.iter().any(|a| a == "--minimized") {
+                show_window(app);
+            }
         }))
         .plugin(
             tauri_plugin_autostart::Builder::new()

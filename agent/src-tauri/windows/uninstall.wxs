@@ -8,6 +8,7 @@
     SYSTEM. In a build made with TT_LOCKED_MODE=true it writes Claude Code's
     managed settings drop-in (C:\Program Files\ClaudeCode\managed-settings.d\
     tokentally.json); other builds do nothing.
+  - A machine-wide Run entry starts the tray for everyone at login.
   - Uninstall (not upgrade): "uninstall-user" as the person uninstalling (their
     hook, device token, data and start-at-login entry), then "unlock" as
     SYSTEM, before the files are removed.
@@ -43,6 +44,18 @@
         <![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]>
       </Custom>
     </InstallExecuteSequence>
-    <ComponentGroup Id="TokenTallyUninstall" />
+    <!-- Start the tray for every person at login (like the .deb's
+         /etc/xdg/autostart entry), so a silent install reaches everyone.
+         Removed with the product. -->
+    <ComponentGroup Id="TokenTallyUninstall" Directory="TARGETDIR">
+      <Component Id="TokenTallyRunAtLogin" Guid="7C0E9E52-5B7B-4C1E-9A40-0F6A3A6B2D11" Win64="yes">
+        <RegistryValue Root="HKLM"
+                       Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="TokenTally"
+                       Type="string"
+                       Value="&quot;[INSTALLDIR]tokentally-agent.exe&quot; --minimized"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
   </Fragment>
 </Wix>

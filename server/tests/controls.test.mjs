@@ -274,3 +274,20 @@ describe('controls', () => {
     assert.equal(entry.target, 'ada-desktop');
   });
 });
+
+describe('dashboard sessions', () => {
+  test('changing a password signs everyone out', async () => {
+    const { createWebSession, readWebSession, COOKIE } = await import('../src/web.mjs');
+    const db = openTestDatabase();
+    const before = { db, config: { adminPassword: 'first-admin-password', viewerPassword: '' } };
+    const { token } = createWebSession(before, 'admin');
+    const req = { headers: { cookie: `${COOKIE}=${token}` } };
+    assert.equal(readWebSession(before, req)?.role, 'admin');
+    const sameAgain = { db, config: { ...before.config } };
+    assert.equal(readWebSession(sameAgain, req)?.role, 'admin', 'a restart with the same passwords keeps sessions');
+    const changed = { db, config: { adminPassword: 'second-admin-password', viewerPassword: '' } };
+    assert.equal(readWebSession(changed, req), null);
+    const viewerChanged = { db, config: { adminPassword: 'first-admin-password', viewerPassword: 'new-viewer-pass' } };
+    assert.equal(readWebSession(viewerChanged, req), null);
+  });
+});

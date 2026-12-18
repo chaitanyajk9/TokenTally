@@ -1687,14 +1687,49 @@ function pcControls(pc) {
         text: `Last log out ${ago(pc.lastLogout.at)}: ${pc.lastLogout.ok ? 'done' : 'failed'}`,
       })
     : null;
+  const blocked = pc.status === 'revoked' || pc.status === 'rejected';
   return el('div', { class: 'pc-control' }, [
     el('div', {}, [
-      el('div', { class: 'who-pc', text: pc.pcName }),
+      el('div', { class: 'who-pc' }, [
+        pc.pcName,
+        pc.status === 'pending' ? ' ' : null,
+        pc.status === 'pending' ? el('span', { class: 'pill warn', text: 'Waiting for approval' }) : null,
+        blocked ? ' ' : null,
+        blocked ? el('span', { class: 'pill', text: 'Blocked' }) : null,
+      ]),
       el('div', { class: 'muted small', text: `${osName(pc.platform)} · logged in: ${yesNo(pc.loggedIn)}` }),
       last,
     ]),
-    el('div', { class: 'actions' }, [logout, remove]),
+    el('div', { class: 'actions' }, [...accessButtons(pc, blocked), logout, remove]),
   ]);
+}
+
+/** Approve or block a PC: a new PC waiting for approval, or one already in use. */
+function accessButtons(pc, blocked) {
+  const busy = admin.controls.busy;
+  const button = (text, cls, action, question, success) =>
+    el('button', {
+      class: `btn small ${cls}`,
+      type: 'button',
+      disabled: busy,
+      text,
+      onclick: () => {
+        if (!question || window.confirm(question)) deviceAction(pc, action, success);
+      },
+    });
+  const block = (action) =>
+    button(
+      'Block',
+      'secondary',
+      action,
+      `Block ${pc.pcName}?\n\nIt stops reporting usage until you unblock it. Usage already recorded is kept.`,
+      `${pc.pcName} is blocked.`,
+    );
+  if (pc.status === 'pending') {
+    return [button('Approve', '', 'approve', null, `${pc.pcName} is approved.`), block('reject')];
+  }
+  if (blocked) return [button('Unblock', 'secondary', 'approve', null, `${pc.pcName} is unblocked.`)];
+  return [block('revoke')];
 }
 
 function developerCard(dev) {

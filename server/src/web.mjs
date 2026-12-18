@@ -16,7 +16,7 @@ import { readJsonBody, sendJson } from './http.mjs';
  * A password decides the role: the admin password gives `admin`, the optional
  * viewer password `viewer`. A developer opening their own view from the tray
  * gets `developer`, limited to their own usage. The session lives in an
- * HttpOnly, SameSite=Strict cookie; only its SHA-256 is stored. Every POST from
+ * HttpOnly, SameSite=Strict cookie; only a keyed hash of it is stored. Every POST from
  * the dashboard must carry the session's CSRF token and a matching Origin.
  */
 
@@ -43,22 +43,41 @@ function setCookie(ctx, req, res, token, maxAgeSeconds) {
   );
 }
 
-export function createWebSession(db, role, devKey = null, now = Date.now()) {
+/**
+ * Stored session hashes are keyed by the current passwords, so changing either
+ * password (and restarting) signs everyone out: old cookies no longer match.
+ */
+const sessionKeys = new WeakMap();
+function sessionHash(config, token) {
+  let key = sessionKeys.get(config);
+  if (!key) {
+    key = crypto
+      .createHash('sha256')
+      .update(`${config.adminPassword ?? ''}\0${config.viewerPassword ?? ''}`, 'utf8')
+      .digest();
+    sessionKeys.set(config, key);
+  }
+  return crypto.createHmac('sha256', key).update(token, 'utf8').digest('hex');
+}
+
+export function createWebSession(ctx, role, devKey = null, now = Date.now()) {
+  const { db, config } = ctx;
   const token = generateToken();
   const csrf = generateToken();
   const iso = new Date(now).toISOString();
   db.prepare(
     `INSERT INTO web_sessions (token_hash, role, csrf_token, developer_key, created_at, expires_at, last_seen_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(hashToken(token), role, csrf, devKey, iso, new Date(now + SESSION_HOURS * 3600_000).toISOString(), iso);
+  ).run(sessionHash(config, token), role, csrf, devKey, iso, new Date(now + SESSION_HOURS * 3600_000).toISOString(), iso);
   return { token, csrf };
 }
 
 /** The caller's live session, sliding its expiry forward, or null. */
-export function readWebSession(db, req, now = Date.now()) {
+export function readWebSession(ctx, req, now = Date.now()) {
+  const { db, config } = ctx;
   const token = cookieValue(req, COOKIE);
   if (!token || token.length > 100) return null;
-  const hash = hashToken(token);
+  const hash = sessionHash(config, token);
   const row = db.prepare('SELECT * FROM web_sessions WHERE token_hash = ?').get(hash);
   if (!row) return null;
   if (Date.parse(row.expires_at) <= now) {
@@ -105,7 +124,7 @@ function csrfMatches(session, req) {
  * Returns the session, or null after answering the request itself.
  */
 export function requireRole(ctx, req, res, minRole = 'viewer') {
-  const session = readWebSession(ctx.db, req);
+  const session = readWebSession(ctx, req);
   if (!session) {
     sendJson(res, 401, { error: 'Please log in.' });
     return null;
@@ -144,14 +163,14 @@ export async function handleLogin(ctx, req, res) {
     audit(db, ip, 'login.failed', null, '', { result: 'failed' });
     return sendJson(res, 401, { error: 'Wrong password.' });
   }
-  const { token, csrf } = createWebSession(db, role);
+  const { token, csrf } = createWebSession(ctx, role);
   setCookie(ctx, req, res, token, SESSION_HOURS * 3600);
   audit(db, role, 'login', null, ip);
   return sendJson(res, 200, { role, csrfToken: csrf });
 }
 
 export function handleMe(ctx, req, res) {
-  const session = readWebSession(ctx.db, req);
+  const session = readWebSession(ctx, req);
   if (!session) return sendJson(res, 401, { error: 'Please log in.' });
   return sendJson(res, 200, {
     role: session.role,
@@ -198,7 +217,7 @@ export function handleSelfLink(ctx, req, res, url) {
     res.writeHead(302, { location: '/login?expired=1', 'cache-control': 'no-store' });
     return res.end();
   }
-  const { token: session } = createWebSession(ctx.db, 'developer', row.developer_key);
+  const { token: session } = createWebSession(ctx, 'developer', row.developer_key);
   setCookie(ctx, req, res, session, SESSION_HOURS * 3600);
   res.writeHead(302, { location: '/#week', 'cache-control': 'no-store' });
   return res.end();

@@ -4,6 +4,15 @@ All notable changes are listed here. Versions follow semantic versioning.
 
 ## Unreleased
 
+- M7: documentation. Step-by-step guides for deploying the server (Ubuntu
+  with systemd, Docker, Windows Server, macOS, HTTPS, backups, import),
+  installing and removing the agent on each OS, releases and self-update, the
+  admin's daily work, and troubleshooting; a privacy page for developers.
+  Also: the per-machine MSI starts the tray at sign-in for every user; a
+  second start with `--minimized` no longer pops up the window; the Controls
+  page can approve, block and unblock PCs; changing a dashboard password
+  signs every session out.
+
 - M6: locked mode. Builds made with `TT_LOCKED_MODE=true` put the pause hook
   into Claude Code's managed settings as a drop-in file
   (`managed-settings.d/tokentally.json`), which developers cannot remove:
