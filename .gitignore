@@ -1,0 +1,23 @@
+# build output
+target/
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+
+# local config and data (never commit)
+.env
+.env.*
+!.env.example
+server/data/
+*.db
+*.db-wal
+*.db-shm
+
+# signing material
+*.key
+*.pem
+*.p12
+*.pfx
+agent/src-tauri/gen/

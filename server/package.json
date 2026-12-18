@@ -1,0 +1,18 @@
+{
+  "name": "claudewatch-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Central LAN collector and dashboard for ClaudeWatch device reports.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "main": "src/index.mjs",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.mjs",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/index.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\"",
+    "init-db": "node --disable-warning=ExperimentalWarning -e \"import('./src/db.mjs').then(m=>{m.openDatabase();console.log('Database initialised.')})\""
+  },
+  "dependencies": {}
+}

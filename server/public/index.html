@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClaudeWatch</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%234a90d9' d='M12 5C7 5 2.8 8 1 12c1.8 4 6 7 11 7s9.2-3 11-7c-1.8-4-6-7-11-7Zm0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10Z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <span class="brand-name">ClaudeWatch</span>
+      </div>
+      <nav class="nav" aria-label="Pages">
+        <a href="#live" data-page="live">Live</a>
+        <a href="#week" data-page="usage">Usage</a>
+        <a href="#developers" data-page="developers">Developers</a>
+      </nav>
+      <div class="spacer"></div>
+      <span class="updated" id="updated" aria-live="polite"></span>
+      <button id="refresh" class="btn secondary" type="button">Refresh</button>
+    </header>
+
+    <main id="app">
+      <p class="loading">Loading…</p>
+    </main>
+
+    <footer class="footer">
+      Tokens observed in Claude Code on each PC. They are not the shared plan's remaining allowance.
+      A dash means Claude Code did not report a figure; it is not zero. Most tokens are cache reads:
+      Claude re-reads the whole chat for each reply, so long chats count many tokens per reply.
+    </footer>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+[package]
+name = "tokentally-agent"
+description = "TokenTally agent: records Claude Code usage metadata for your team"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+default-run = "tokentally-agent"
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tokentally-core = { path = "../core" }
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
