@@ -2,7 +2,7 @@
 
 All notable changes are listed here. Versions follow semantic versioning.
 
-## Unreleased
+## 0.1.1 (2026-12-18)
 
 - No user interface on the PCs. The tray icon, its menu and the status
   window are gone. The agent asks for the PC name and developer name once,
