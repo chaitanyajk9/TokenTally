@@ -11,5 +11,30 @@ build = "build.rs"
 workspace = true
 
 [dependencies]
+chrono = { version = "0.4.46", features = ["serde"] }
+ctrlc = { version = "3.5.4", features = ["termination"] }
+dirs = "7.0.0"
+gethostname = "1.1.0"
+hex = "0.4.3"
+hmac = "0.12.1"
+notify = "8.2.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.10.9"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "env-filter"] }
+
+# Device token storage: the OS keychain on each platform. On Linux the Secret
+# Service (desktop keyring), cached in the kernel keyring.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["linux-native-sync-persistent", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
 
 [dev-dependencies]
+tempfile = "3.27.0"

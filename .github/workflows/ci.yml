@@ -33,7 +33,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev patchelf \
+            libdbus-1-dev pkg-config
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -63,6 +64,13 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --locked
+
+      # The real agent binary against a real server and made-up transcripts.
+      - name: End-to-end
+        shell: bash
+        run: |
+          cargo build -p tokentally-agent --locked
+          node scripts/e2e.mjs "target/debug/tokentally-agent$([ "$RUNNER_OS" = Windows ] && echo .exe)"
 
   server:
     name: Server (Node ${{ matrix.node }})

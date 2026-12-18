@@ -1,24 +1,55 @@
-// No console window on Windows in release builds. The hook subcommand still
-// gets its stdio: Claude Code starts hooks with pipes, which a GUI-subsystem
-// process inherits.
+// No console window on Windows in release builds. Command-line modes attach
+// to the parent console (see console.rs). The hook subcommand gets its stdio
+// from Claude Code's pipes, which a GUI-subsystem process inherits.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod console;
+mod tray;
+
 use std::process::ExitCode;
+use tokentally_core::agent::NoExtensions;
+use tokentally_core::cli;
+
+const USAGE: &str = "\
+TokenTally agent: records Claude Code usage metadata for your team.
+
+Usage:
+  tokentally-agent                 start the tray app (the normal way)
+  tokentally-agent --headless      run without a window (servers, terminals)
+  tokentally-agent setup [--pc-name NAME] [--developer NAME]
+  tokentally-agent status          show what the agent is doing
+  tokentally-agent sync            collect and send once, then exit
+  tokentally-agent --version";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Command-line modes are dispatched before anything else, so the Claude Code
-    // hook never loads a webview or meets the single-instance lock.
+    // Command-line modes are dispatched before anything else, so they never
+    // load a webview or meet the tray's single-instance lock.
     match args.first().map(String::as_str) {
-        Some("--version") | Some("-V") => {
-            println!("tokentally-agent {}", tokentally_core::AGENT_VERSION);
+        None | Some("--minimized") => {
+            tray::run(!args.is_empty());
             ExitCode::SUCCESS
         }
-        _ => {
-            tauri::Builder::default()
-                .run(tauri::generate_context!())
-                .expect("TokenTally could not start its window");
-            ExitCode::SUCCESS
+        Some(cmd) => {
+            console::attach();
+            match cmd {
+                "--version" | "-V" => {
+                    println!("tokentally-agent {}", tokentally_core::AGENT_VERSION);
+                    ExitCode::SUCCESS
+                }
+                "--headless" => cli::headless(Box::new(NoExtensions)),
+                "setup" => cli::setup(&args[1..]),
+                "status" => cli::status(),
+                "sync" => cli::sync(Box::new(NoExtensions)),
+                "help" | "--help" | "-h" => {
+                    println!("{USAGE}");
+                    ExitCode::SUCCESS
+                }
+                other => {
+                    eprintln!("Unknown command: {other}\n\n{USAGE}");
+                    ExitCode::from(64)
+                }
+            }
         }
     }
 }

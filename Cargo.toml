@@ -6,10 +6,10 @@ members = ["agent/core", "agent/src-tauri"]
 version = "0.1.0"
 edition = "2021"
 license = "UNLICENSED"
-rust-version = "1.80"
+rust-version = "1.85"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

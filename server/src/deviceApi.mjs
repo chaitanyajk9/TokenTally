@@ -22,7 +22,7 @@ import { field, readJsonBody, requiredUuid, sendJson } from './http.mjs';
  * unauthenticated lookup by device id and disclose only status, while
  * `/devices/events` requires a valid credential before accepting any data.
  */
-function resolveDevice(db, req, deviceId) {
+export function resolveDevice(db, req, deviceId) {
   const device = deviceId
     ? db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId)
     : undefined;
@@ -33,7 +33,11 @@ function resolveDevice(db, req, deviceId) {
   return { device, authorised };
 }
 
-export async function handleRegister(ctx, req, res) {
+/**
+ * Registration, shared by the legacy extension API and the agent API
+ * (`kind` = 'extension' or 'agent').
+ */
+export async function handleRegister(ctx, req, res, kind = 'extension') {
   const { db, config, limiter } = ctx;
   const peer = req.socket.remoteAddress ?? 'unknown';
 
@@ -82,6 +86,7 @@ export async function handleRegister(ctx, req, res) {
     extension_version: field(body, 'extensionVersion', 32),
     vscode_version: field(body, 'vscodeVersion', 32),
     claude_code_version: field(body, 'claudeCodeVersion', 32) || null,
+    agent_version: kind === 'agent' ? field(body, 'agentVersion', 32) || null : null,
   };
 
   if (existing && existing.status === 'rejected') {
@@ -131,7 +136,8 @@ export async function handleRegister(ctx, req, res) {
           SET device_name = ?, developer_name = ?, employee_id = ?, description = ?,
               hostname = ?, platform = ?, os_release = ?, arch = ?,
               extension_version = ?, vscode_version = ?, claude_code_version = ?,
-              status = ?, token_hash = ?, last_registered_at = ?
+              status = ?, token_hash = ?, last_registered_at = ?,
+              client_kind = ?, agent_version = COALESCE(?, agent_version)
         WHERE device_id = ?`,
     ).run(
       descriptive.device_name,
@@ -148,6 +154,8 @@ export async function handleRegister(ctx, req, res) {
       nextStatus,
       tokenHash,
       now,
+      kind,
+      descriptive.agent_version,
       deviceId,
     );
   } else {
@@ -156,8 +164,8 @@ export async function handleRegister(ctx, req, res) {
          device_id, device_name, developer_name, employee_id, description,
          hostname, platform, os_release, arch,
          extension_version, vscode_version, claude_code_version,
-         status, token_hash, first_seen_at, last_registered_at
-       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         status, token_hash, first_seen_at, last_registered_at, client_kind, agent_version
+       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       deviceId,
       descriptive.device_name,
@@ -175,6 +183,8 @@ export async function handleRegister(ctx, req, res) {
       tokenHash,
       now,
       now,
+      kind,
+      descriptive.agent_version,
     );
   }
 

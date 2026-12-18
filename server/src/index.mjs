@@ -35,6 +35,14 @@ import {
   requireRole,
 } from './web.mjs';
 import { usageByDeveloper, overview } from './queries.mjs';
+import {
+  handleAgentEvents,
+  handleAgentHeartbeat,
+  handleAgentPolicy,
+  handleAgentRegister,
+  handleCommandResult,
+  handleSelfLinkRequest,
+} from './agentApi.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, '..', 'public');
@@ -128,6 +136,20 @@ export function createServer(ctx) {
           csp: false,
           download: !route.endsWith('.json'),
         });
+        return log(res.statusCode);
+      }
+
+      // ---- Agent device API ----------------------------------------------
+      if (route.startsWith('/api/v1/devices/')) {
+        const sub = route.slice('/api/v1/devices/'.length);
+        const commandResult = /^commands\/(\d{1,12})\/result$/.exec(sub);
+        if (sub === 'register' && method === 'POST') await handleAgentRegister(ctx, req, res);
+        else if (sub === 'heartbeat' && method === 'POST') await handleAgentHeartbeat(ctx, req, res);
+        else if (sub === 'policy' && method === 'GET') handleAgentPolicy(ctx, req, res, url);
+        else if (sub === 'events' && method === 'POST') await handleAgentEvents(ctx, req, res);
+        else if (sub === 'self-link' && method === 'POST') await handleSelfLinkRequest(ctx, req, res);
+        else if (commandResult && method === 'POST') await handleCommandResult(ctx, req, res, commandResult[1]);
+        else sendJson(res, 404, { error: 'Not found' });
         return log(res.statusCode);
       }
 
