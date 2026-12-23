@@ -166,12 +166,17 @@ try {
   let hookProgram = agentBin;
   // The hook as Claude Code runs it: no data-dir variable, the folder in the
   // arguments, the prompt on stdin (which it must not need).
-  const hook = () => {
+  const hook = (event = 'user-prompt-submit') => {
     const { TOKENTALLY_DATA_DIR: _drop, ...env } = agentEnv;
     void _drop;
-    return spawnSync(hookProgram, ['hook', 'user-prompt-submit', '--data-dir', dataDir], {
+    const input =
+      event === 'pre-tool-use'
+        ? { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: SECRETS[0] } }
+        : { hook_event_name: 'UserPromptSubmit', prompt: SECRETS[0] };
+    return spawnSync(hookProgram, ['hook', event, '--data-dir', dataDir], {
       env,
-      input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: SECRETS[0] }),
+      // A large prompt, more than a pipe holds: the hook must read it all.
+      input: JSON.stringify(input) + ' '.repeat(256 * 1024),
       encoding: 'utf8',
       timeout: 10_000,
     });
@@ -211,6 +216,14 @@ try {
   const status = agent('status');
   check(status.status === 0 && status.stdout.includes('e2e-pc / E2E Dev'), 'status shows PC and developer');
 
+  // A rename on the PC reaches the dashboard with the next sync.
+  agent('setup', '--pc-name', 'e2e-desk', '--developer', 'E2E Dev');
+  agent('sync');
+  const renamed = (await (await get('/admin/team')).json()).developers.find((d) => d.developer === 'E2E Dev');
+  check(renamed?.pcs?.[0]?.pcName === 'e2e-desk', `a PC renamed with setup shows its new name (${renamed?.pcs?.[0]?.pcName})`);
+  agent('setup', '--pc-name', 'e2e-pc', '--developer', 'E2E Dev');
+  agent('sync');
+
   // ---- the pause hook in Claude Code's settings ----
   const settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8'));
   const entry = settings.hooks?.UserPromptSubmit?.[0]?.hooks?.[0];
@@ -219,6 +232,11 @@ try {
   const expected = fs.existsSync(hookBin) ? hookBin : agentBin;
   check(entry?.command === expected && entry?.args?.[0] === 'hook', `sync installed the pause hook (exec form, ${path.basename(expected)})`);
   check(entry?.args?.includes(dataDir), 'the hook entry names the moved data folder');
+  const toolEntry = settings.hooks?.PreToolUse?.[0]?.hooks?.[0];
+  check(
+    toolEntry?.command === entry?.command && toolEntry?.args?.[1] === 'pre-tool-use' && settings.hooks.PreToolUse[0].matcher === '*',
+    'sync installed the tool-call hook too',
+  );
   hookProgram = entry?.command ?? agentBin;
 
   // ---- pause, resume ----
@@ -229,11 +247,25 @@ try {
   h = hook();
   check(h.status === 2, `paused: hook exits 2 (${h.status})`);
   check(h.stderr.trim() === 'Paused by your manager. Budget review', `paused: message on stderr (${h.stderr.trim()})`);
+  h = hook('pre-tool-use');
+  let stop = null;
+  try {
+    stop = JSON.parse(h.stdout);
+  } catch {
+    /* checked below */
+  }
+  check(
+    h.status === 0 && stop?.continue === false && stop?.stopReason === 'Paused by your manager. Budget review' &&
+      stop?.hookSpecificOutput?.permissionDecision === 'deny',
+    `paused: a running turn stops at its next tool call (${h.status} ${h.stdout.trim()})`,
+  );
   check(/Paused by manager/.test(agent('status').stdout), 'status says Paused by manager');
   await post('/admin/developers/policy', { developer: 'E2E Dev', paused: false });
   agent('sync');
   h = hook();
   check(h.status === 0, `resumed: hook exits 0 (${h.status})`);
+  h = hook('pre-tool-use');
+  check(h.status === 0 && h.stdout === '', `resumed: tool calls go ahead silently (${h.status})`);
   // Claude Code waits for the hook before every prompt.
   const times = [];
   for (let i = 0; i < 15; i++) {

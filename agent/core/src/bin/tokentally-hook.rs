@@ -4,7 +4,7 @@
 //! this program is missing.
 //!
 //! Accepts the same arguments as `tokentally-agent hook …`:
-//!   tokentally-hook [hook] user-prompt-submit [--data-dir DIR]
+//!   tokentally-hook [hook] user-prompt-submit|pre-tool-use [--data-dir DIR]
 //! Started bare (a Claude Code that ignores `args`) it acts as
 //! user-prompt-submit.
 

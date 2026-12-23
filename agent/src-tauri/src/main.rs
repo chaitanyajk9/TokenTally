@@ -30,6 +30,7 @@ Usage:
   tokentally-agent lock            locked mode: the hook in Claude Code's managed settings (admin)
   tokentally-agent unlock          remove it (admin)
   tokentally-agent hook user-prompt-submit   run by Claude Code before each prompt
+  tokentally-agent hook pre-tool-use         and before each tool call
   tokentally-agent --version";
 
 /// The app's configuration and embedded window files, made once.

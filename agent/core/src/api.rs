@@ -64,6 +64,12 @@ pub struct RegisterResponse {
 #[serde(rename_all = "camelCase")]
 pub struct HeartbeatRequest {
     pub device_id: String,
+    /// The names from this PC's setup, so a rename there (which needs the
+    /// uninstall password) reaches the server; registering sends them once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pc_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub developer_name: Option<String>,
     pub agent_version: String,
     pub claude_code_version: Option<String>,
     pub hook_status: Option<String>,

@@ -9,6 +9,7 @@ import {
   parseBounds,
   periodUsage,
   rowModel,
+  usageByProject,
 } from '../src/queries.mjs';
 
 const ADA = '44444444-4444-4444-8444-444444444444';
@@ -165,7 +166,7 @@ describe('upgrading an existing database', () => {
     assert.equal(week.messages, 3);
   });
 
-  test('project folders and git branches recorded before are wiped', () => {
+  test('git branches recorded before are wiped; project names are kept', () => {
     const db = openTestDatabase();
     addDevice(db, ADA, 'ada-pc', 'Ada', WEEK[0]);
     db.prepare(
@@ -177,7 +178,7 @@ describe('upgrading an existing database', () => {
     migrate(db);
 
     const row = db.prepare('SELECT workspace, git_branch FROM sessions').get();
-    assert.deepEqual({ ...row }, { workspace: null, git_branch: null });
+    assert.deepEqual({ ...row }, { workspace: 'secret-client', git_branch: null });
     assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
     const index = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_sessions_workspace'").get();
     assert.equal(index, undefined);
@@ -505,5 +506,30 @@ describe('usage by model', () => {
         ['mixed', 50],
       ],
     );
+  });
+});
+
+describe('usage by project', () => {
+  test('tokens per developer and project, all time and this week', () => {
+    const db = openTestDatabase();
+    addDevice(db, ADA, 'ada-pc', 'Ada');
+    addDevice(db, BOB, 'bob-pc', 'Bob');
+    const slot = (start, tokens) => ({ start, lastAt: start, totals: { inputTokens: tokens }, messages: 1, models: [] });
+    // Ada: "shop" last week and this week, "api" this week, one chat with no project.
+    send(db, ADA, 'usage.slots', day(3), { sessionId: 'a1', project: 'shop', slots: [slot(day(-3), 100)] });
+    send(db, ADA, 'usage.slots', day(3), { sessionId: 'a2', project: '/home/ada/code/shop', slots: [slot(day(1), 40)] });
+    send(db, ADA, 'usage.slots', day(3), { sessionId: 'a3', project: 'api', slots: [slot(day(2), 7)] });
+    send(db, ADA, 'usage.slots', day(3), { sessionId: 'a4', slots: [slot(day(2), 5)] });
+    send(db, BOB, 'usage.slots', day(3), { sessionId: 'b1', project: 'shop', slots: [slot(day(2), 1000)] });
+
+    const rows = usageByProject(db, WEEK[0]);
+    const ada = Object.fromEntries(rows.filter((r) => r.developer === 'Ada').map((r) => [r.project, r]));
+    assert.deepEqual(Object.keys(ada).sort(), ['api', 'null', 'shop']);
+    assert.equal(ada.shop.total, 140);
+    assert.equal(ada.shop.week, 40);
+    assert.equal(ada.shop.chats, 2);
+    assert.equal(ada.api.week, 7);
+    assert.equal(ada.null.total, 5);
+    assert.equal(rows.find((r) => r.developer === 'Bob').total, 1000, "Bob's shop is his own");
   });
 });

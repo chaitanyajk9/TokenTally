@@ -16,15 +16,11 @@ const GIVE_UP_AFTER: Duration = Duration::from_secs(10 * 60);
 #[serde(rename_all = "camelCase")]
 struct View {
     mode: &'static str,
-    version: &'static str,
 }
 
 #[tauri::command]
 fn get_view() -> View {
-    View {
-        mode: "password",
-        version: tokentally_core::AGENT_VERSION,
-    }
+    View { mode: "password" }
 }
 
 #[tauri::command]

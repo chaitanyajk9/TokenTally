@@ -506,12 +506,71 @@ pm2 start tokentally
 The merge saves a copy of the database next to it first (`tokentally.db.before-merge-<time>`).
 To undo the merge, stop the server and put that copy back. The old ClaudeWatch database is only read.
 
-Running the merge again is safe. It adds nothing twice. Chats that a later run adds under a
-`--rename` are moved to the right person and PC.
+Running the merge again is safe. It adds nothing twice, so it can be run as often as you like
+while some PCs still report to the old server (for example once a day). Each run:
 
-What is copied: each chat with its usage by 15-minute slot and by day, its developer and PC.
-Project folders and git branches are not copied. A chat this server already has is left as it
-is, because the agent read its whole transcript, helper agents included.
+- adds chats this server has never seen;
+- brings up to date chats from the old VS Code extension that grew since the last run;
+- fills in the project name of chats that have none.
+
+Chats that a later run adds under a `--rename` are moved to the right person and PC.
+
+What is copied: each chat with its usage by 15-minute slot and by day, its developer, PC and
+project name (the last part of the folder, never the whole path). Git branches are not copied.
+A chat that this agent reports is never changed, because the agent read its whole transcript,
+helper agents included.
+
+### Renaming a person's project
+
+To show a project under another name and keep its tokens, run this on the server (dry run
+first). Each `--project` is the name the Projects page shows, then `=`, then the new name:
+
+```bash
+cd ~/tokentally-server
+npm run rename-project -- --developer "Asha Patel" --project "old-name=new-name" --project "other=another" --dry-run
+npm run rename-project -- --developer "Asha Patel" --project "old-name=new-name" --project "other=another"
+```
+
+Add `--pc NAME` to rename only the chats from one PC. A copy of the database is saved first
+(`tokentally.db.before-rename-<time>`). The new names are remembered: a PC or a later merge that
+sends the old name does not change them back. The Audit page shows "Renamed projects", with the
+new names only.
+
+To check that an old name is gone from the database, before starting the server again for
+example:
+
+```bash
+npm run find-text -- old-name other
+```
+
+It searches every table, changes nothing, and says "Not found anywhere in the database." when the
+names are gone.
+
+Add `--no-audit` to `rename-project` or `delete-chats` to write no line in the Audit page. To
+remove the lines these commands wrote earlier (nothing else in the Audit page is touched):
+
+```bash
+npm run remove-audit -- --dry-run
+npm run remove-audit
+``` The backup the rename saved still holds the old names: delete it once you are
+satisfied.
+
+### Deleting a person's chats in a project
+
+To take chats out of the records for good (a personal project, for example), run this on the
+server. Try it with `--dry-run` first: it lists the chats and their tokens and changes nothing.
+
+```bash
+cd ~/tokentally-server
+npm run delete-chats -- --developer "Asha Patel" --project old-name --project other --dry-run
+npm run delete-chats -- --developer "Asha Patel" --project old-name --project other
+```
+
+Add `--pc NAME` to delete only the chats from one PC. The project names are written as the
+Projects page shows them. The server can keep running. A copy of the database is saved first
+(`tokentally.db.before-delete-<time>`); to undo, stop the server and put that copy back. The
+deleted chats are remembered: a later merge skips them, and a PC that sends them again is ignored.
+The Audit page shows "Deleted chats".
 
 ---
 

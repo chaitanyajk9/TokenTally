@@ -75,12 +75,48 @@ pub fn decide(
     }
 }
 
-/// `tokentally-agent hook user-prompt-submit`: exit 0 allows, exit 2 blocks.
+/// Which Claude Code event the hook is answering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookEvent {
+    /// Before each prompt: exit 2 blocks it and shows stderr to the developer.
+    UserPromptSubmit,
+    /// Before each tool call: while paused, the turn that is running stops.
+    PreToolUse,
+}
+
+impl HookEvent {
+    pub fn from_arg(arg: &str) -> Option<HookEvent> {
+        match arg {
+            "user-prompt-submit" => Some(HookEvent::UserPromptSubmit),
+            "pre-tool-use" => Some(HookEvent::PreToolUse),
+            _ => None,
+        }
+    }
+}
+
+/// What the hook writes for a block before a tool call: stop the whole turn
+/// (`continue: false`, with the message shown to the developer) and, for a
+/// Claude Code that does not stop, deny this tool call.
+pub fn tool_block_output(message: &str) -> String {
+    serde_json::json!({
+        "continue": false,
+        "stopReason": message,
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": message,
+        },
+    })
+    .to_string()
+}
+
+/// `tokentally-agent hook user-prompt-submit|pre-tool-use`. Returns the exit
+/// code; on success it prints nothing, because Claude Code adds a
+/// UserPromptSubmit hook's stdout to the conversation.
 ///
-/// It never reads stdin: Claude Code sends the prompt there, and ClaudeWatch
-/// has no business with it. On success it prints nothing, because Claude Code
-/// adds a UserPromptSubmit hook's stdout to the conversation.
-pub fn run_hook(data_dir: &Path) -> u8 {
+/// The prompt or tool call Claude Code sends on stdin is never parsed or kept
+/// (`cli::hook` reads it to the end and throws it away).
+pub fn run_hook(data_dir: &Path, event: HookEvent) -> u8 {
     let policy = PolicyFile::read(data_dir);
     match decide(
         policy.as_ref(),
@@ -89,10 +125,16 @@ pub fn run_hook(data_dir: &Path) -> u8 {
         crate::config::FAIL_CLOSED,
     ) {
         Decision::Allow => 0,
-        Decision::Block(message) => {
-            eprintln!("{message}");
-            2
-        }
+        Decision::Block(message) => match event {
+            HookEvent::UserPromptSubmit => {
+                eprintln!("{message}");
+                2
+            }
+            HookEvent::PreToolUse => {
+                println!("{}", tool_block_output(&message));
+                0
+            }
+        },
     }
 }
 
@@ -109,6 +151,21 @@ mod tests {
             updated_at: None,
             fetched_at_ms: fetched,
         }
+    }
+
+    #[test]
+    fn a_block_before_a_tool_call_stops_the_turn() {
+        let out: serde_json::Value =
+            serde_json::from_str(&tool_block_output("Paused by your manager. Lunch")).unwrap();
+        assert_eq!(out["continue"], false);
+        assert_eq!(out["stopReason"], "Paused by your manager. Lunch");
+        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(
+            HookEvent::from_arg("pre-tool-use"),
+            Some(HookEvent::PreToolUse)
+        );
+        assert_eq!(HookEvent::from_arg("stop"), None);
     }
 
     #[test]

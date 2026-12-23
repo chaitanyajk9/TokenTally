@@ -230,17 +230,43 @@ pub fn sync(ext: Box<dyn Extensions>) -> ExitCode {
     }
 }
 
-/// `tokentally-agent hook user-prompt-submit [--data-dir DIR]`, run by
-/// Claude Code before each prompt. Exit 2 blocks the prompt.
+/// `tokentally-agent hook user-prompt-submit|pre-tool-use [--data-dir DIR]`,
+/// run by Claude Code before each prompt and each tool call.
 pub fn hook(args: &[String]) -> ExitCode {
-    if args.first().map(String::as_str) != Some("user-prompt-submit") {
+    let Some(event) = args
+        .first()
+        .and_then(|a| crate::policy::HookEvent::from_arg(a))
+    else {
         // An event this version does not handle: never get in the way.
         return ExitCode::SUCCESS;
-    }
+    };
+    let drained = drain_stdin();
     let data_dir = flag_value(args, "--data-dir")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(crate::paths::data_dir);
-    ExitCode::from(crate::policy::run_hook(&data_dir))
+    let code = crate::policy::run_hook(&data_dir, event);
+    // Answer only once Claude Code has finished writing: a hook that exits
+    // first leaves it writing to a closed pipe, which can count as a failed
+    // hook, and a failed hook lets the prompt through.
+    if let Some(done) = drained {
+        let _ = done.recv_timeout(std::time::Duration::from_secs(2));
+    }
+    ExitCode::from(code)
+}
+
+/// Reads stdin to the end on a thread and throws it away (it holds the
+/// prompt or the tool call, which ClaudeWatch never looks at). Not when
+/// stdin is a terminal: someone testing by hand would have to press Ctrl-D.
+fn drain_stdin() -> Option<std::sync::mpsc::Receiver<()>> {
+    if io::stdin().is_terminal() {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+        let _ = tx.send(());
+    });
+    Some(rx)
 }
 
 /// `tokentally-agent repair-hook`

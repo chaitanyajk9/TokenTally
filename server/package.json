@@ -1,6 +1,6 @@
 {
   "name": "claudewatch-app-server",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "ClaudeWatch server: collects Claude Code usage metadata from PCs and serves the dashboard.",
   "type": "module",
@@ -13,6 +13,10 @@
     "dev": "node --disable-warning=ExperimentalWarning --watch src/index.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\"",
     "import": "node --disable-warning=ExperimentalWarning scripts/import.mjs",
+    "delete-chats": "node --disable-warning=ExperimentalWarning scripts/delete-chats.mjs",
+    "rename-project": "node --disable-warning=ExperimentalWarning scripts/rename-project.mjs",
+    "find-text": "node --disable-warning=ExperimentalWarning scripts/find-text.mjs",
+    "remove-audit": "node --disable-warning=ExperimentalWarning scripts/remove-audit.mjs",
     "init-db": "node --disable-warning=ExperimentalWarning -e \"import('./src/db.mjs').then(m=>{m.openDatabase();console.log('Database initialised.')})\"",
     "reset-password": "node --disable-warning=ExperimentalWarning scripts/reset-password.mjs"
   },

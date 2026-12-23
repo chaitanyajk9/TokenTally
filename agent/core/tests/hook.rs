@@ -7,7 +7,7 @@ use std::path::Path;
 use tokentally_core::agent::Extensions;
 use tokentally_core::api::HeartbeatRequest;
 use tokentally_core::control::Controls;
-use tokentally_core::hook::{desired_entry, is_ours, HookState, SettingsFile};
+use tokentally_core::hook::{desired_entry, is_ours, tool_entry, HookState, SettingsFile};
 
 fn exe() -> &'static Path {
     Path::new("/opt/Token Tally/tokentally-agent")
@@ -65,10 +65,41 @@ fn creates_the_file_when_missing() {
     assert!(file.install(&entry()).unwrap());
     assert_eq!(
         read(&file.path),
-        json!({"hooks": {"UserPromptSubmit": [{"hooks": [entry()]}]}})
+        json!({"hooks": {
+            "UserPromptSubmit": [{"hooks": [entry()]}],
+            "PreToolUse": [{"matcher": "*", "hooks": [tool_entry(&entry())]}]
+        }})
+    );
+    assert_eq!(
+        tool_entry(&entry())["args"],
+        json!(["hook", "pre-tool-use"])
     );
     assert_eq!(file.state(&entry()), HookState::Installed);
     assert_eq!(backups(&dir), 0, "nothing to back up");
+}
+
+#[test]
+fn an_older_install_with_only_the_prompt_hook_gets_the_tool_hook_added() {
+    let (_dir, file) = setup();
+    fs::write(
+        &file.path,
+        serde_json::to_vec(&json!({"hooks": {"UserPromptSubmit": [{"hooks": [entry()]}]}}))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(file.state(&entry()), HookState::Stale);
+    assert!(file.install(&entry()).unwrap());
+    let after = read(&file.path);
+    assert_eq!(
+        after["hooks"]["UserPromptSubmit"],
+        json!([{"hooks": [entry()]}])
+    );
+    assert_eq!(
+        after["hooks"]["PreToolUse"],
+        json!([{"matcher": "*", "hooks": [tool_entry(&entry())]}])
+    );
+    assert_eq!(file.state(&entry()), HookState::Installed);
+    assert!(!file.install(&entry()).unwrap());
 }
 
 #[test]
@@ -106,6 +137,13 @@ fn keeps_everything_else_in_order_and_accepts_a_bom() {
     assert_eq!(ups.len(), 2);
     assert_eq!(ups[0]["hooks"][0]["command"], "log-prompt.sh");
     assert_eq!(ups[1]["hooks"][0], entry());
+    let tools = after["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(
+        tools.len(),
+        2,
+        "the developer's own PreToolUse hook is kept"
+    );
+    assert_eq!(tools[1]["hooks"][0], tool_entry(&entry()));
     // The original, byte for byte, was backed up first.
     let backup = fs::read_dir(dir.path().join("data/backups"))
         .unwrap()
@@ -192,7 +230,7 @@ fn uninstall_removes_only_ours() {
     )
     .unwrap();
     file.install(&entry()).unwrap();
-    assert_eq!(file.uninstall().unwrap(), 1);
+    assert_eq!(file.uninstall().unwrap(), 2);
     assert_eq!(
         read(&file.path),
         json!({
@@ -207,7 +245,7 @@ fn uninstall_removes_only_ours() {
     // When ours was the only hook, "hooks" goes away entirely.
     fs::write(&file.path, r#"{"model": "opus"}"#).unwrap();
     file.install(&entry()).unwrap();
-    assert_eq!(file.uninstall().unwrap(), 1);
+    assert_eq!(file.uninstall().unwrap(), 2);
     assert_eq!(read(&file.path), json!({"model": "opus"}));
     assert_eq!(file.uninstall().unwrap(), 0);
 }

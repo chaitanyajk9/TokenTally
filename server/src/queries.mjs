@@ -189,6 +189,39 @@ export function usageByDeveloper(db, since = null) {
     .sort((a, b) => (b.grandTotal ?? -1) - (a.grandTotal ?? -1));
 }
 
+/**
+ * Tokens per developer and project (the chat's project name; null for chats
+ * recorded without one): all time, and since `weekStart` when given.
+ */
+export function usageByProject(db, weekStart = null) {
+  const tokens = `(COALESCE(u.input_tokens, 0) + COALESCE(u.output_tokens, 0) +
+                   COALESCE(u.cache_creation_tokens, 0) + COALESCE(u.cache_read_tokens, 0))`;
+  return db
+    .prepare(
+      `SELECT MAX(TRIM(d.developer_name)) AS developer,
+              s.workspace AS project,
+              SUM(${tokens}) AS total,
+              SUM(CASE WHEN ? IS NOT NULL AND u.at >= ? THEN ${tokens} ELSE 0 END) AS week,
+              COUNT(DISTINCT u.session_id) AS chats,
+              MAX(u.last_at) AS last_at
+         FROM usage_rows u
+         JOIN devices d ON d.device_id = u.device_id
+         LEFT JOIN sessions s ON s.session_id = u.session_id
+        WHERE TRIM(COALESCE(d.developer_name, '')) != ''
+        GROUP BY LOWER(TRIM(d.developer_name)), s.workspace
+        ORDER BY total DESC`,
+    )
+    .all(weekStart, weekStart)
+    .map((r) => ({
+      developer: r.developer,
+      project: r.project ?? null,
+      total: r.total ?? 0,
+      week: r.week ?? 0,
+      chats: r.chats,
+      lastAt: r.last_at,
+    }));
+}
+
 export function usageByDevice(db, since = null) {
   const sessions = allSessions(db, since);
   const devices = listDevices(db);

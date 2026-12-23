@@ -12,6 +12,7 @@ import {
   overview,
   recentAudit,
   usageByDevice,
+  usageByProject,
   usageByDeveloper,
   usageByModel,
 } from './queries.mjs';
@@ -99,6 +100,7 @@ export function handleDashboard(ctx, req, res, url, session) {
     period: periodUsage(db, bounds, { developer }),
     usage: usageBounds ? periodUsage(db, usageBounds, { developer }) : null,
     developers: developer === null ? usageByDeveloper(db) : [],
+    projects: usageByProject(db, bounds[0]).filter((p) => mine(p.developer)),
     devices: devices.map((d) => ({
       ...d,
       tokens: usage.get(d.deviceId)?.grandTotal ?? null,

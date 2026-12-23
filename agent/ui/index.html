@@ -10,27 +10,18 @@
     <main id="app">
       <header>
         <h1>ClaudeWatch</h1>
-        <span id="version" class="muted"></span>
       </header>
 
-      <!-- First run: the privacy notice and the two names. -->
+      <!-- First run: the two names, then the window closes. -->
       <section id="setup-view" hidden>
-        <p id="notice" class="notice"></p>
-        <p class="muted" id="server"></p>
         <form id="setup-form">
           <label>PC name <input id="pc-name" name="pc-name" maxlength="120" required /></label>
           <label>Your name <input id="developer" name="developer" maxlength="120" required /></label>
-          <p class="muted">Your manager sees your usage under these names. ClaudeWatch then runs in the background.</p>
           <p id="setup-error" class="error" role="alert"></p>
           <div class="actions">
-            <button id="save" type="submit">Agree and start</button>
+            <button id="save" type="submit">Save</button>
           </div>
         </form>
-      </section>
-
-      <section id="done-view" hidden>
-        <p class="headline">ClaudeWatch is set up.</p>
-        <p>It now runs in the background and starts with your computer. This window closes by itself.</p>
       </section>
 
       <!-- Uninstalling: the uninstall password. -->

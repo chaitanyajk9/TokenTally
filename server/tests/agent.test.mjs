@@ -98,6 +98,27 @@ describe('agent device API', () => {
     assert.equal(row.result, 'failed');
   });
 
+  test('names changed in the PC\'s setup reach the server, with an audit line', async () => {
+    // The same names: nothing changes, nothing is logged.
+    await call('POST', '/api/v1/devices/heartbeat', { deviceId: PC, pcName: 'ada-laptop', developerName: 'Ada' }, token);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'device.rename'").get().n, 0);
+
+    await call('POST', '/api/v1/devices/heartbeat', { deviceId: PC, pcName: 'ada-desk', developerName: 'Ada Lovelace' }, token);
+    let row = db.prepare('SELECT device_name, developer_name FROM devices WHERE device_id = ?').get(PC);
+    assert.deepEqual({ ...row }, { device_name: 'ada-desk', developer_name: 'Ada Lovelace' });
+    const logged = db.prepare("SELECT * FROM audit WHERE action = 'device.rename'").get();
+    assert.equal(logged.detail, 'ada-laptop / Ada → ada-desk / Ada Lovelace');
+
+    // An older agent sends no names: they are kept. So are empty ones.
+    await call('POST', '/api/v1/devices/heartbeat', { deviceId: PC, pcName: ' ', developerName: '' }, token);
+    await call('POST', '/api/v1/devices/heartbeat', { deviceId: PC }, token);
+    row = db.prepare('SELECT device_name, developer_name FROM devices WHERE device_id = ?').get(PC);
+    assert.deepEqual({ ...row }, { device_name: 'ada-desk', developer_name: 'Ada Lovelace' });
+
+    // Back to the names the rest of these tests use.
+    await call('POST', '/api/v1/devices/heartbeat', { deviceId: PC, pcName: 'ada-laptop', developerName: 'Ada' }, token);
+  });
+
   test('the policy follows the developer, case-insensitively', async () => {
     db.prepare(
       `INSERT INTO developer_policy (developer_key, developer_name, paused, message, updated_at, updated_by)

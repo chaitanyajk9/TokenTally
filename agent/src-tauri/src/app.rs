@@ -14,8 +14,8 @@ use std::thread::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
 use tokentally_core::control::Controls;
-use tokentally_core::setup::{Setup, PRIVACY_NOTICE};
-use tokentally_core::{cli, config, paths};
+use tokentally_core::setup::Setup;
+use tokentally_core::{cli, paths};
 
 /// The agent on its own thread.
 struct Runner {
@@ -51,14 +51,12 @@ struct AppState {
     runner: Mutex<Option<Runner>>,
 }
 
-/// What the setup window shows.
+/// What the setup window shows: only the two names to fill in. The server
+/// address, version and other details stay out of it on purpose.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct View {
     mode: &'static str,
-    notice: &'static str,
-    server_url: Option<String>,
-    version: &'static str,
     default_pc_name: String,
 }
 
@@ -128,9 +126,6 @@ fn ensure_autostart(app: &AppHandle) {
 fn get_view() -> View {
     View {
         mode: "setup",
-        notice: PRIVACY_NOTICE,
-        server_url: config::server_url(),
-        version: tokentally_core::AGENT_VERSION,
         default_pc_name: tokentally_core::identity::hostname(),
     }
 }
@@ -235,6 +230,12 @@ mod tests {
     fn view_is_setup_mode() {
         let view = super::get_view();
         assert_eq!(view.mode, "setup");
-        assert!(view.notice.contains("never collected"));
+        // Only the names: nothing about the server reaches the window.
+        let shown = serde_json::to_string(&view).unwrap();
+        assert!(
+            !shown.contains("http"),
+            "the window must not get the server address: {shown}"
+        );
+        assert!(!shown.contains("server"), "{shown}");
     }
 }

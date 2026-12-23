@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { audit, developerKey, initialise, SCHEMA_VERSION } from '../src/db.mjs';
+import { audit, developerKey, initialise, isDeletedSession, projectFor, SCHEMA_VERSION } from '../src/db.mjs';
+import { projectName } from '../src/ingest.mjs';
 
 /**
  * Adds the usage history from a ClaudeWatch server's database to a server
@@ -16,10 +17,13 @@ import { audit, developerKey, initialise, SCHEMA_VERSION } from '../src/db.mjs';
  * server still has the months before that.
  *
  * Rules:
- * - A chat (session id) this server already has is left alone: the agent
- *   read its whole transcript, helper agents included, so its figures are the
- *   better ones. Only chats this server has never seen are added, with their
- *   usage by 15-minute slot and by day.
+ * - A chat (session id) the agent reported is left alone: the agent read its
+ *   whole transcript, helper agents included, so its figures are the better
+ *   ones. Chats this server has never seen are added, with their usage by
+ *   15-minute slot and by day. A chat added by an earlier merge (still owned
+ *   by an extension PC) is brought up to date when ClaudeWatch has recorded
+ *   more since, so the merge can be run again and again, as a sync, until
+ *   every PC runs the agent.
  * - A ClaudeWatch PC with the same PC name and developer as a PC already
  *   here is the same PC: its chats are added to that PC. Others are added as
  *   PCs of their own (shown as running the old extension until the agent is
@@ -27,7 +31,11 @@ import { audit, developerKey, initialise, SCHEMA_VERSION } from '../src/db.mjs';
  * - Developer names are matched without regard to case, and written the way
  *   this server already writes them. `--rename "Chaitanya=Chaitanya Kulkarni"`
  *   joins a name that was typed differently on the two systems.
- * - Project folder names and git branches are not copied.
+ * - The project is copied by name only (the last part of the folder);
+ *   git branches are not copied. A chat here with no project gets
+ *   ClaudeWatch's.
+ * - A chat deleted here with `npm run delete-chats` is never added back, and
+ *   a project renamed with `npm run rename-project` keeps its new name.
  * - A copy of the target database is saved next to it first.
  * - Running it again adds nothing new.
  */
@@ -81,8 +89,12 @@ export function mergeDatabase(source, target, { renames = new Map(), dryRun = fa
     pcsMatched: [],
     pcsAdded: [],
     chatsAdded: 0,
+    chatsUpdated: 0,
     chatsKept: 0,
+    chatsDeletedHere: 0,
     tokensAdded: 0,
+    tokensUpdated: 0,
+    projectsFilled: 0,
     unmatchedNames: [],
     dryRun,
   };
@@ -149,19 +161,51 @@ export function mergeDatabase(source, target, { renames = new Map(), dryRun = fa
     }
 
     // ---- chats ----
-    const have = new Set(db.prepare('SELECT session_id FROM sessions').all().map((r) => r.session_id));
-    const sessions = src.prepare('SELECT * FROM sessions').all();
-    const adding = sessions.filter((s) => !have.has(s.session_id) && deviceMap.has(s.device_id));
-    report.chatsKept = sessions.length - adding.length;
-    report.chatsAdded = adding.length;
+    const here = new Map(
+      db.prepare('SELECT session_id, device_id, workspace FROM sessions').all().map((r) => [r.session_id, r]),
+    );
+    const agentPcs = new Set(targetDevices.filter((t) => t.client_kind === 'agent').map((t) => t.device_id));
     const tokensOf = (r) =>
       (r.input_tokens ?? 0) + (r.output_tokens ?? 0) + (r.cache_creation_tokens ?? 0) + (r.cache_read_tokens ?? 0);
     // What counts is what the dashboard sums: a chat's slots, or its ledger rows if it has none.
-    for (const s of adding) {
-      const slots = src.prepare('SELECT * FROM usage_slots WHERE session_id = ?').all(s.session_id);
-      const rows = slots.length ? slots : src.prepare('SELECT * FROM usage_ledger WHERE session_id = ?').all(s.session_id);
-      report.tokensAdded += rows.reduce((n, r) => n + tokensOf(r), 0);
+    const usageOf = (dbx, sessionId) => {
+      const slots = dbx.prepare('SELECT * FROM usage_slots WHERE session_id = ?').all(sessionId);
+      const rows = slots.length ? slots : dbx.prepare('SELECT * FROM usage_ledger WHERE session_id = ?').all(sessionId);
+      return rows.reduce((n, r) => n + tokensOf(r), 0);
+    };
+    const sessions = src.prepare('SELECT * FROM sessions').all();
+    const adding = [];
+    const updating = [];
+    const projects = [];
+    for (const s of sessions) {
+      if (!deviceMap.has(s.device_id)) continue;
+      if (isDeletedSession(db, s.session_id)) {
+        report.chatsDeletedHere += 1;
+        continue;
+      }
+      const mine = here.get(s.session_id);
+      if (!mine) {
+        adding.push(s);
+        report.tokensAdded += usageOf(src, s.session_id);
+        continue;
+      }
+      // An extension PC's chat (from an earlier merge) that ClaudeWatch has recorded more of since.
+      if (!agentPcs.has(mine.device_id) && !folds.some((f) => f.from === mine.device_id)) {
+        const before = usageOf(db, s.session_id);
+        const after = usageOf(src, s.session_id);
+        if (after > before) {
+          updating.push({ s, device: mine.device_id });
+          report.tokensUpdated += after - before;
+          continue;
+        }
+      }
+      report.chatsKept += 1;
+      const project = projectName(s.workspace);
+      if (!mine.workspace && project) projects.push({ id: s.session_id, project });
     }
+    report.chatsAdded = adding.length;
+    report.chatsUpdated = updating.length;
+    report.projectsFilled = projects.length;
 
     if (dryRun) return report;
 
@@ -190,21 +234,34 @@ export function mergeDatabase(source, target, { renames = new Map(), dryRun = fa
         db.prepare('UPDATE devices SET developer_name = ? WHERE device_id = ?').run(developer, id);
       }
       for (const d of newDevices) insert('devices', d);
-      for (const s of adding) {
-        const device = deviceMap.get(s.device_id);
-        insert('sessions', { ...s, device_id: device, workspace: null, git_branch: null });
+      const copyChat = (s, device) => {
+        insert('sessions', {
+          ...s,
+          device_id: device,
+          workspace: projectFor(db, s.session_id, projectName(s.workspace)),
+          git_branch: null,
+        });
         for (const table of USAGE_TABLES) {
           for (const r of src.prepare(`SELECT * FROM ${table} WHERE session_id = ?`).all(s.session_id)) {
             insert(table, { ...r, device_id: device }, ['id']);
           }
         }
+      };
+      for (const s of adding) copyChat(s, deviceMap.get(s.device_id));
+      for (const { s, device } of updating) {
+        for (const table of USAGE_TABLES) db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(s.session_id);
+        db.prepare('DELETE FROM sessions WHERE session_id = ?').run(s.session_id);
+        copyChat(s, device);
+      }
+      for (const { id, project } of projects) {
+        db.prepare('UPDATE sessions SET workspace = ? WHERE session_id = ? AND workspace IS NULL').run(project, id);
       }
       audit(
         db,
         'server',
         'import.merge',
         null,
-        `${report.chatsAdded} chats and ${report.pcsAdded.length} PCs added from ${path.basename(from)}`,
+        `${report.chatsAdded} chats and ${report.pcsAdded.length} PCs added, ${report.chatsUpdated} chats updated, from ${path.basename(from)}`,
       );
       db.exec('COMMIT');
     } catch (err) {
@@ -229,7 +286,10 @@ export function printMergeReport(r, write = (s) => process.stdout.write(s)) {
     r.backup ? `  backup of the target before the merge: ${r.backup}` : null,
     '',
     `  Chats added:            ${r.chatsAdded} (${big(r.tokensAdded)} tokens)`,
+    `  Chats brought up to date: ${r.chatsUpdated} (${big(r.tokensUpdated)} more tokens)`,
     `  Chats already here:     ${r.chatsKept} (kept as they are)`,
+    `  Project names filled in: ${r.projectsFilled}`,
+    r.chatsDeletedHere ? `  Chats deleted here, not added back: ${r.chatsDeletedHere}` : null,
     `  PCs matched to one here: ${r.pcsMatched.length ? r.pcsMatched.join(', ') : 'none'}`,
     `  PCs added:              ${r.pcsAdded.length ? r.pcsAdded.join(', ') : 'none'}`,
     '',

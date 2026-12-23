@@ -1303,7 +1303,7 @@ function logoutButton(pc) {
 function teamUsage(data) {
   const byDevice = new Map();
   const byDeveloper = new Map();
-  if (!data) return { byDevice, byDeveloper };
+  if (!data) return { byDevice, byDeveloper, projects: new Map() };
   for (const d of data.devices) {
     byDevice.set(d.deviceId, { tokens: d.tokens, sessions: d.sessionCount, chats: 0, working: false });
   }
@@ -1317,7 +1317,13 @@ function teamUsage(data) {
   for (const p of data.period.developers) {
     byDeveloper.set(keyOf(p.developer), { week: p.total, today: t >= 0 ? (p.days[t]?.tokens ?? null) : null });
   }
-  return { byDevice, byDeveloper };
+  const projects = new Map();
+  for (const p of data.projects ?? []) {
+    const key = keyOf(p.developer);
+    if (!projects.has(key)) projects.set(key, []);
+    projects.get(key).push(p);
+  }
+  return { byDevice, byDeveloper, projects };
 }
 
 /** Where a PC is: working, idle in a chat, online, offline or blocked. */
@@ -1383,6 +1389,45 @@ function pcRows(pc, use) {
       el('td', { colspan: isAdmin() ? '8' : '7' }, [el('ul', { class: 'pc-notes' }, [...notes, lastLogout])]),
     ]),
   ];
+}
+
+/** A developer's tokens per project: this week and all time. */
+function projectTable(rows, { title = 'Projects' } = {}) {
+  if (!rows?.length) return null;
+  const sorted = [...rows].sort((a, b) => b.week - a.week || b.total - a.total);
+  return el('div', { class: 'team-projects' }, [
+    title ? el('div', { class: 'team-projects-title', text: title }) : null,
+    el('div', { class: 'table-wrap flat' }, [
+      el('table', { class: 'project-table' }, [
+        el('thead', {}, [
+          el('tr', {}, [
+            el('th', { text: 'Project', title: 'The git repository (or folder) the chats worked in' }),
+            el('th', { class: 'num', text: 'This week' }),
+            el('th', { class: 'num', text: 'All time' }),
+            el('th', { class: 'num', text: 'Chats' }),
+            el('th', { text: 'Last used' }),
+          ]),
+        ]),
+        el(
+          'tbody',
+          {},
+          sorted.map((p) =>
+            el('tr', {}, [
+              el('td', {}, [
+                p.project
+                  ? el('span', { class: 'project-cell', text: p.project })
+                  : el('span', { class: 'muted', text: 'Not recorded', title: 'Chats recorded before projects were kept (before 0.1.4), or by a PC that does not report them' }),
+              ]),
+              el('td', { class: 'num strong', text: p.week ? compact(p.week) : DASH }),
+              el('td', { class: 'num', text: compact(p.total) }),
+              el('td', { class: 'num', text: num(p.chats) }),
+              el('td', { class: 'muted', text: p.lastAt ? ago(p.lastAt) : DASH }),
+            ]),
+          ),
+        ),
+      ]),
+    ]),
+  ]);
 }
 
 function pcTable(pcs, usage) {
@@ -1534,7 +1579,12 @@ function teamCard(dev, usage) {
       'data-search': search,
       'data-tags': tags.join(' '),
     },
-    [head, named ? pauseArea(dev) : null, pcTable(dev.pcs, usage)],
+    [
+      head,
+      named ? pauseArea(dev) : null,
+      pcTable(dev.pcs, usage),
+      named ? projectTable(usage.projects.get(keyOf(dev.developer))) : null,
+    ],
   );
 }
 
@@ -1649,6 +1699,10 @@ const AUDIT_LABELS = {
   'device.reject': 'Rejected PC',
   'device.revoke': 'Blocked PC',
   'device.setDeveloper': 'Renamed developer',
+  'device.rename': 'Renamed on the PC',
+  'chats.delete': 'Deleted chats',
+  'projects.rename': 'Renamed projects',
+  'chats.restore': 'Restored chats',
   'hook.removed': 'Pause hook removed',
   'hook.repaired': 'Pause hook put back',
   'hook.failed': 'Pause hook failed',
@@ -1817,11 +1871,259 @@ function renderSettings() {
   ];
 }
 
+// ---------------------------------------------------------------- projects
+
+/** The Projects page's choices: the person picked ('' is everyone), whether
+ *  every project is listed, and which people are opened below. */
+const projectsUi = { who: '', showAll: false, open: new Set() };
+const RECENT_PROJECTS = 10;
+/** A project used this recently counts as active now. */
+const ACTIVE_MS = 15 * 60 * 1000;
+
+/** Rows of `usageByProject` added up per project, across people. */
+function byProject(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const key = r.project ?? '';
+    const p = out.get(key) ?? { project: r.project, total: 0, week: 0, chats: 0, lastAt: null, people: [] };
+    p.total += r.total;
+    p.week += r.week;
+    p.chats += r.chats;
+    if (r.lastAt && (!p.lastAt || r.lastAt > p.lastAt)) p.lastAt = r.lastAt;
+    p.people.push({ name: r.developer, total: r.total, week: r.week });
+    out.set(key, p);
+  }
+  for (const p of out.values()) p.people.sort((a, b) => b.week - a.week || b.total - a.total);
+  // Most recently used first; "Not recorded" last.
+  return [...out.values()].sort(
+    (a, b) =>
+      (a.project === null) - (b.project === null) ||
+      String(b.lastAt ?? '').localeCompare(String(a.lastAt ?? '')) ||
+      b.total - a.total,
+  );
+}
+
+function projectName(p) {
+  const active = p.lastAt && Date.now() - Date.parse(p.lastAt) < ACTIVE_MS;
+  return p.project
+    ? el('span', { class: 'project-name' }, [
+        active ? el('span', { class: 'dot live', title: 'Used in the last 15 minutes' }) : null,
+        el('span', { class: 'project-cell', text: p.project }),
+      ])
+    : el('span', {
+        class: 'muted',
+        text: 'Not recorded',
+        title: 'Chats recorded before projects were kept (before 0.1.4), or by a PC that does not report them',
+      });
+}
+
+function recentTable(projects, showPeople) {
+  return el('div', { class: 'table-wrap' }, [
+    el('table', { class: 'project-table' }, [
+      el('thead', {}, [
+        el('tr', {}, [
+          el('th', { text: 'Project' }),
+          el('th', { text: 'Last used' }),
+          el('th', { class: 'num', text: 'This week' }),
+          el('th', { class: 'num', text: 'All time' }),
+          el('th', { class: 'num', text: 'Chats' }),
+          showPeople ? el('th', { text: 'People' }) : null,
+        ]),
+      ]),
+      el(
+        'tbody',
+        {},
+        projects.map((p) =>
+          el('tr', {}, [
+            el('td', {}, [projectName(p)]),
+            el('td', { class: 'muted', text: p.lastAt ? ago(p.lastAt) : DASH }),
+            el('td', { class: 'num strong', text: p.week ? compact(p.week) : DASH }),
+            el('td', { class: 'num', text: compact(p.total) }),
+            el('td', { class: 'num', text: num(p.chats) }),
+            showPeople
+              ? el(
+                  'td',
+                  { class: 'project-people' },
+                  p.people.map((who) =>
+                    el('span', { class: 'project-person', title: `${compact(who.week)} this week · ${compact(who.total)} all time` }, [
+                      el('span', { text: who.name }),
+                      el('span', { class: 'muted', text: ` ${compact(who.week || who.total)}` }),
+                    ]),
+                  ),
+                )
+              : null,
+          ]),
+        ),
+      ),
+    ]),
+  ]);
+}
+
+/** One person, folded: their totals in the header, their projects inside. */
+function personAccordion(key, name, mine) {
+  const sum = (field) => mine.reduce((t, p) => t + (p[field] ?? 0), 0);
+  const named = mine.filter((p) => p.project).length;
+  const last = mine.reduce((at, p) => (p.lastAt && (!at || p.lastAt > at) ? p.lastAt : at), null);
+  return el(
+    'details',
+    {
+      class: 'project-acc',
+      open: projectsUi.open.has(key),
+      ontoggle: (event) => {
+        if (event.target.open) projectsUi.open.add(key);
+        else projectsUi.open.delete(key);
+      },
+    },
+    [
+      el('summary', {}, [
+        avatar(name),
+        el('div', { class: 'project-acc-name' }, [
+          el('div', { class: 'strong', text: name }),
+          el('div', { class: 'muted', text: `${named} project${named === 1 ? '' : 's'}${last ? ` · last used ${ago(last)}` : ''}` }),
+        ]),
+        el('div', { class: 'project-acc-figure' }, [
+          el('div', { class: 'strong', text: sum('week') ? compact(sum('week')) : DASH }),
+          el('div', { class: 'muted', text: 'this week' }),
+        ]),
+        el('div', { class: 'project-acc-figure' }, [
+          el('div', { class: 'strong', text: compact(sum('total')) }),
+          el('div', { class: 'muted', text: 'all time' }),
+        ]),
+        el('span', { class: 'project-acc-chevron', 'aria-hidden': 'true' }),
+      ]),
+      el('div', { class: 'project-acc-body' }, [projectTable(mine, { title: null })]),
+    ],
+  );
+}
+
+function renderProjects(data) {
+  const all = (data.projects ?? []).filter((p) => p.total > 0);
+  const people = [...new Map(all.map((p) => [keyOf(p.developer), p.developer])).entries()].sort((a, b) =>
+    a[1].localeCompare(b[1]),
+  );
+  if (projectsUi.who && !people.some(([key]) => key === projectsUi.who)) projectsUi.who = '';
+  const rows = projectsUi.who ? all.filter((p) => keyOf(p.developer) === projectsUi.who) : all;
+  const hint =
+    'Tokens recorded per project: the git repository (or folder) each chat worked in. Only the name is recorded, never the path.';
+  if (!all.length) {
+    return [
+      section(
+        'Projects',
+        hint,
+        empty('No projects yet', 'A project shows here once a PC with ClaudeWatch 0.1.4 or later reports a chat.'),
+      ),
+    ];
+  }
+  const projects = byProject(rows);
+  const sum = (key) => rows.reduce((total, r) => total + (r[key] ?? 0), 0);
+  const named = projects.filter((p) => p.project).length;
+  const activeNow = projects.filter((p) => p.lastAt && Date.now() - Date.parse(p.lastAt) < ACTIVE_MS).length;
+  const picked = people.find(([key]) => key === projectsUi.who)?.[1] ?? null;
+  const showPeople = auth.role !== 'developer' && !picked;
+
+  const stats = el('div', { class: 'stats' }, [
+    stat('Projects', String(named), picked ? `worked on by ${picked}` : 'with tokens recorded', 'accent'),
+    stat('Active now', String(activeNow), 'used in the last 15 minutes'),
+    stat('This week', compact(sum('week')), 'tokens recorded'),
+    stat('All time', compact(sum('total')), 'tokens recorded'),
+  ]);
+
+  const picker =
+    auth.role !== 'developer' && people.length > 1
+      ? el('div', { class: 'team-tools project-picker' }, [
+          el(
+            'select',
+            {
+              class: 'search',
+              'aria-label': 'Show the projects of',
+              onchange: (event) => {
+                projectsUi.who = event.target.value;
+                render();
+              },
+            },
+            [
+              el('option', { value: '', text: 'Everyone', selected: !projectsUi.who }),
+              ...people.map(([key, name]) => el('option', { value: key, text: name, selected: key === projectsUi.who })),
+            ],
+          ),
+        ])
+      : null;
+
+  const shown = projectsUi.showAll ? projects : projects.slice(0, RECENT_PROJECTS);
+  const more =
+    projects.length > RECENT_PROJECTS
+      ? el('div', { class: 'project-more' }, [
+          el('button', {
+            class: 'btn secondary',
+            type: 'button',
+            text: projectsUi.showAll
+              ? `Show only the ${RECENT_PROJECTS} most recent`
+              : `Show all ${projects.length} projects`,
+            onclick: () => {
+              projectsUi.showAll = !projectsUi.showAll;
+              render();
+            },
+          }),
+        ])
+      : null;
+
+  const recent = section(
+    picked ? `${picked}'s recent projects` : 'Recent projects',
+    projectsUi.showAll || projects.length <= RECENT_PROJECTS
+      ? `${hint} Most recently used first.`
+      : `The ${RECENT_PROJECTS} most recently used. ${hint}`,
+    el('div', {}, [recentTable(shown, showPeople), more]),
+    picker,
+  );
+
+  const perPerson = showPeople
+    ? section(
+        'By person',
+        'Each person\'s projects and tokens recorded. Open a name to see their projects.',
+        el(
+          'div',
+          { class: 'project-acc-list' },
+          people
+            .map(([key, name]) => ({ key, name, mine: all.filter((p) => keyOf(p.developer) === key) }))
+            .sort(
+              (a, b) =>
+                b.mine.reduce((t, p) => t + p.week, 0) - a.mine.reduce((t, p) => t + p.week, 0) ||
+                b.mine.reduce((t, p) => t + p.total, 0) - a.mine.reduce((t, p) => t + p.total, 0),
+            )
+            .map(({ key, name, mine }) => personAccordion(key, name, mine)),
+        ),
+        el('div', { class: 'project-acc-actions' }, [
+          el('button', {
+            class: 'btn secondary',
+            type: 'button',
+            text: 'Open all',
+            onclick: () => {
+              for (const [key] of people) projectsUi.open.add(key);
+              render();
+            },
+          }),
+          el('button', {
+            class: 'btn secondary',
+            type: 'button',
+            text: 'Close all',
+            onclick: () => {
+              projectsUi.open.clear();
+              render();
+            },
+          }),
+        ]),
+      )
+    : null;
+
+  return [stats, recent, perPerson];
+}
+
 // ---------------------------------------------------------------- shell
 
 const PAGES = {
   live: renderLive,
   usage: renderUsage,
+  projects: renderProjects,
   team: renderTeam,
   audit: renderAudit,
   settings: renderSettings,
@@ -1833,7 +2135,7 @@ const STAFF_ONLY = new Set(['team', 'audit', 'settings']);
 const ADMIN_ONLY = new Set(['settings']);
 
 /** Links to pages that were merged into the Team page still work. */
-const OLD_PAGES = { developers: 'team', pcs: 'team', controls: 'team', projects: 'live' };
+const OLD_PAGES = { developers: 'team', pcs: 'team', controls: 'team' };
 
 function allowed(page) {
   if (auth.role === 'developer' && STAFF_ONLY.has(page)) return false;

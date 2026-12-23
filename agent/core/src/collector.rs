@@ -20,10 +20,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Transcripts last modified longer ago than this are not read.
-pub const HISTORY_DAYS: i64 = 56;
-/// Bump to make every PC re-read and re-report its history once.
+/// Bump to make every PC re-read and re-report its history once. Careful:
+/// a chat whose older files Claude Code has deleted is re-reported with less
+/// than the server has, and the server takes the new figures.
 pub const HISTORY_SCAN_VERSION: u32 = 1;
+/// Bump to make every PC send the project name of each chat it reported
+/// before, on its own (no figures, so nothing the server has is replaced).
+pub const PROJECT_PASS_VERSION: u32 = 1;
 /// Slots per `usage.slots` event.
 pub const SLOTS_PER_EVENT: usize = 200;
 /// A session's changed slots are reported at most this often.
@@ -53,6 +56,12 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CollectorState {
     pub history_scan_version: u32,
+    /// The project-name pass done (see [`PROJECT_PASS_VERSION`]).
+    #[serde(default)]
+    pub project_pass_version: u32,
+    /// Chats whose project name is still to be sent on its own.
+    #[serde(default)]
+    pub name_only: BTreeSet<String>,
     /// Path -> file cursor.
     pub files: BTreeMap<String, TrackedFile>,
     pub sessions: BTreeMap<String, SessionInfo>,
@@ -127,15 +136,27 @@ fn mtime_ms(path: &Path) -> Option<(u64, i64)> {
 }
 
 impl CollectorState {
-    /// Reads every new or changed transcript. Files untouched for longer than
-    /// [`HISTORY_DAYS`] are not read the first time they are seen.
-    pub fn poll(&mut self, config_dir: &Path, now: i64) -> PollSummary {
+    /// Reads every new or changed transcript, however old: Claude Code
+    /// deletes them after a while, so whatever is still there is read.
+    pub fn poll(&mut self, config_dir: &Path, _now: i64) -> PollSummary {
         if self.history_scan_version < HISTORY_SCAN_VERSION {
             // Read everything again from the start; the server replaces slots.
             self.files.clear();
             self.history_scan_version = HISTORY_SCAN_VERSION;
         }
-        let cutoff = now - HISTORY_DAYS * 86_400_000;
+        if self.project_pass_version < PROJECT_PASS_VERSION {
+            // Chats read before project names were kept: find each one's
+            // project, to send on its own.
+            for (path, tracked) in self.files.iter_mut() {
+                if tracked.cursor.project.is_none() {
+                    if let Ok(Some(project)) = crate::transcript::project_of_file(Path::new(path)) {
+                        tracked.cursor.project = Some(project);
+                        self.name_only.insert(tracked.session.clone());
+                    }
+                }
+            }
+            self.project_pass_version = PROJECT_PASS_VERSION;
+        }
         let mut summary = PollSummary::default();
         let found = discover(config_dir);
         let present: BTreeSet<String> = found
@@ -150,7 +171,6 @@ impl CollectorState {
             };
             match self.files.get(&key) {
                 Some(t) if t.cursor.size == size && t.cursor.mtime == mtime => continue,
-                None if mtime < cutoff => continue,
                 _ => {}
             }
             let tracked = self
@@ -293,6 +313,21 @@ impl CollectorState {
             let info = self.sessions.get_mut(&session).expect("session exists");
             info.pending.clear();
             info.emitted_at = now;
+        }
+        // Project names for chats reported before they were kept, on their
+        // own: no slots, so the figures the server has stay as they are.
+        let named: Vec<String> = std::mem::take(&mut self.name_only).into_iter().collect();
+        for session in named {
+            let (_, _, project) = self.span(&session);
+            if let Some(project) = project {
+                let payload = json!({ "sessionId": session, "project": project, "slots": [] });
+                events.push(Event::new(
+                    device_id,
+                    EventKind::UsageSlots,
+                    &session,
+                    payload,
+                ));
+            }
         }
         events
     }

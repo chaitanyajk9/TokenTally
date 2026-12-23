@@ -144,6 +144,30 @@ pub fn project_name(cwd: &str) -> Option<String> {
     }
 }
 
+/// The project of a transcript already read: from the working folder on its
+/// last line that has one. Only `cwd` is parsed; everything else on the line
+/// is skipped. For chats read before the agent kept project names.
+pub fn project_of_file(path: &Path) -> io::Result<Option<String>> {
+    #[derive(Deserialize)]
+    struct CwdOnly {
+        cwd: Option<String>,
+    }
+    let reader = io::BufReader::new(File::open(path)?);
+    let mut last: Option<String> = None;
+    for line in io::BufRead::split(reader, b'\n') {
+        let line = line?;
+        if !contains(&line, b"\"cwd\"") {
+            continue;
+        }
+        if let Ok(CwdOnly { cwd: Some(cwd) }) = serde_json::from_slice(&line) {
+            if !cwd.is_empty() {
+                last = Some(cwd);
+            }
+        }
+    }
+    Ok(last.as_deref().and_then(project_name))
+}
+
 fn head_hash(file: &mut File, len: u64) -> io::Result<String> {
     let mut buf = vec![0u8; len as usize];
     file.seek(SeekFrom::Start(0))?;

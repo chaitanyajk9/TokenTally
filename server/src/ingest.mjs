@@ -1,5 +1,6 @@
 import { addMetric, normaliseTotals } from './metrics.mjs';
 import { modelNames, storableModels } from './models.mjs';
+import { isDeletedSession, projectFor } from './db.mjs';
 
 /**
  * Applies device events to the database: the desktop agent's and, during
@@ -169,7 +170,7 @@ function legacyGate(db, deviceId, sessionId) {
  * repository's folder name, the extension its workspace folder name. Only the
  * last part of a path is kept, so a full path is never stored.
  */
-function projectName(value) {
+export function projectName(value) {
   const text = str(value, 1000);
   if (!text) return null;
   const name = text.replace(/[\\/]+$/, '').split(/[\\/]/).pop().trim();
@@ -205,7 +206,7 @@ function applySessionStart(db, deviceId, payload, now) {
     str(payload.startedAt, 40),
     str(payload.startedAt, 40),
     str(payload.claudeCodeVersion, 40),
-    projectName(payload.workspace ?? payload.project),
+    projectFor(db, sessionId, projectName(payload.workspace ?? payload.project)),
     payload.recovered ? 1 : 0,
     now,
     sessionId,
@@ -400,14 +401,24 @@ function applyUsageSlots(db, deviceId, payload, now) {
   const verdict = ownership(db, deviceId, session);
   if (verdict === 'reject') return REJECTED;
   if (verdict === 'ignore') return APPLIED;
+  // No slots: the agent only names the chat's project (it does this once for
+  // chats it reported before projects were kept). That must never take a chat
+  // over, which would drop its figures, nor create an empty chat.
+  if (slots.length === 0) {
+    const named = projectFor(db, sessionId, projectName(payload.project ?? payload.workspace));
+    if (session && verdict !== 'takeover' && named) {
+      db.prepare('UPDATE sessions SET workspace = ? WHERE session_id = ?').run(named, sessionId);
+    }
+    return APPLIED;
+  }
   if (verdict === 'takeover') {
     db.prepare('DELETE FROM usage_slots WHERE session_id = ?').run(sessionId);
     db.prepare('UPDATE sessions SET device_id = ? WHERE session_id = ?').run(deviceId, sessionId);
     session = db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(sessionId);
   }
-  // The project's name (the newest one wins: a chat can move); a git branch
-  // sent by an older agent is ignored.
-  const project = projectName(payload.project ?? payload.workspace);
+  // The project's name (the newest one wins: a chat can move, but a name an
+  // admin gave it stays); a git branch sent by an older agent is ignored.
+  const project = projectFor(db, sessionId, projectName(payload.project ?? payload.workspace));
   const firstAt = pastInstant(payload.firstAt, now);
   const lastAt = pastInstant(payload.lastAt, now);
   if (!session) {
@@ -549,6 +560,9 @@ export function applyEvent(db, deviceId, event, now = new Date().toISOString()) 
   }
 
   const payload = event.payload && typeof event.payload === 'object' ? event.payload : {};
+  // A chat an admin deleted stays deleted: accepted, so the PC stops sending
+  // it, and dropped.
+  if (isDeletedSession(db, str(payload.sessionId, 200))) return APPLIED;
   const result = handler(db, deviceId, payload, now, eventTime(event.createdAt, now));
   if (result === REJECTED) return REJECTED;
 

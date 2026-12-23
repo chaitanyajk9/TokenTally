@@ -1,5 +1,8 @@
-//! ClaudeWatch's entry in Claude Code's `settings.json`: the UserPromptSubmit
-//! hook that enforces a pause.
+//! ClaudeWatch's entries in Claude Code's `settings.json`: the hooks that
+//! enforce a pause. Two events run the same program:
+//!  - UserPromptSubmit blocks each new prompt;
+//!  - PreToolUse stops a turn that is already running (Claude working through
+//!    tool calls on its own) at its next tool call.
 //!
 //! The settings file belongs to the developer. So:
 //!  - every other key, hook and hook group is kept, in its order;
@@ -16,6 +19,9 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 pub const EVENT: &str = "UserPromptSubmit";
+/// The second event, and the argument the hook program gets for it.
+pub const TOOL_EVENT: &str = "PreToolUse";
+pub const TOOL_ARG: &str = "pre-tool-use";
 /// Seconds. The hook reads one small file; this only bounds a hung disk.
 pub const TIMEOUT_S: u64 = 10;
 const BACKUPS_KEPT: usize = 10;
@@ -33,6 +39,20 @@ pub fn desired_entry(exe: &Path, data_dir_override: Option<&Path>) -> Value {
         "args": args,
         "timeout": TIMEOUT_S,
     })
+}
+
+/// The PreToolUse entry that goes with a UserPromptSubmit `entry`: the same
+/// program and options, run with `pre-tool-use`.
+pub fn tool_entry(entry: &Value) -> Value {
+    let mut tool = entry.clone();
+    if let Some(event) = tool
+        .get_mut("args")
+        .and_then(Value::as_array_mut)
+        .and_then(|a| a.get_mut(1))
+    {
+        *event = json!(TOOL_ARG);
+    }
+    tool
 }
 
 /// The program the hook runs: `tokentally-hook` next to this program when it
@@ -85,16 +105,19 @@ pub fn is_ours(entry: &Value) -> bool {
     // Exec form, or a shell-form command someone wrote by hand.
     ((program.starts_with("tokentally-agent") || program.starts_with("tokentally-hook"))
         && args_hook)
-        || (command.contains("tokentally-agent") && command.contains(" hook user-prompt-submit"))
+        || (command.contains("tokentally-agent")
+            && (command.contains(" hook user-prompt-submit")
+                || command.contains(" hook pre-tool-use")))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookState {
-    /// Our entry is there and runs this program.
+    /// Both our entries are there and run this program.
     Installed,
     /// No entry of ours.
     Missing,
-    /// An entry of ours that runs something else (an old path).
+    /// An entry of ours that runs something else (an old path), or only one
+    /// of the two (an older version installed only UserPromptSubmit).
     Stale,
     /// The settings file could not be read or is not a JSON object.
     Unreadable(String),
@@ -153,10 +176,10 @@ impl SettingsFile {
         }
     }
 
-    fn our_entries(settings: &Map<String, Value>) -> Vec<&Value> {
+    fn our_entries<'a>(settings: &'a Map<String, Value>, event: &str) -> Vec<&'a Value> {
         settings
             .get("hooks")
-            .and_then(|h| h.get(EVENT))
+            .and_then(|h| h.get(event))
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
@@ -170,10 +193,14 @@ impl SettingsFile {
         match self.load() {
             Err(e) => HookState::Unreadable(e),
             Ok(loaded) => {
-                let ours = Self::our_entries(&loaded.settings);
-                if ours.is_empty() {
+                let prompt = Self::our_entries(&loaded.settings, EVENT);
+                let tool = Self::our_entries(&loaded.settings, TOOL_EVENT);
+                let tool_wanted = tool_entry(entry);
+                if prompt.is_empty() && tool.is_empty() {
                     HookState::Missing
-                } else if ours.iter().any(|e| same_entry(e, entry)) {
+                } else if prompt.iter().any(|e| same_entry(e, entry))
+                    && tool.iter().any(|e| same_entry(e, &tool_wanted))
+                {
                     HookState::Installed
                 } else {
                     HookState::Stale
@@ -182,11 +209,17 @@ impl SettingsFile {
         }
     }
 
-    /// Adds (or replaces) our entry. Returns whether the file changed.
+    /// Adds (or replaces) our two entries. Returns whether the file changed.
     pub fn install(&self, entry: &Value) -> Result<bool, String> {
         let mut loaded = self.load()?;
-        let ours = Self::our_entries(&loaded.settings);
-        if ours.len() == 1 && same_entry(ours[0], entry) {
+        let tool = tool_entry(entry);
+        let prompt_ours = Self::our_entries(&loaded.settings, EVENT);
+        let tool_ours = Self::our_entries(&loaded.settings, TOOL_EVENT);
+        if prompt_ours.len() == 1
+            && same_entry(prompt_ours[0], entry)
+            && tool_ours.len() == 1
+            && same_entry(tool_ours[0], &tool)
+        {
             return Ok(false);
         }
         remove_ours(&mut loaded.settings);
@@ -200,22 +233,24 @@ impl SettingsFile {
                 self.path.display()
             ));
         }
-        let groups = hooks
-            .as_object_mut()
-            .expect("checked above")
-            .entry(EVENT)
-            .or_insert_with(|| Value::Array(Vec::new()));
-        if !groups.is_array() {
-            return Err(format!(
-                "\"hooks.{EVENT}\" in {} is not a list; left unchanged",
-                self.path.display()
-            ));
+        let hooks = hooks.as_object_mut().expect("checked above");
+        // UserPromptSubmit takes no matcher, so its group is just the hook;
+        // PreToolUse matches every tool.
+        for (event, group) in [
+            (EVENT, json!({ "hooks": [entry] })),
+            (TOOL_EVENT, json!({ "matcher": "*", "hooks": [tool] })),
+        ] {
+            let groups = hooks
+                .entry(event)
+                .or_insert_with(|| Value::Array(Vec::new()));
+            let Some(groups) = groups.as_array_mut() else {
+                return Err(format!(
+                    "\"hooks.{event}\" in {} is not a list; left unchanged",
+                    self.path.display()
+                ));
+            };
+            groups.push(group);
         }
-        // UserPromptSubmit takes no matcher, so the group is just the hook.
-        groups
-            .as_array_mut()
-            .expect("checked above")
-            .push(json!({ "hooks": [entry] }));
         self.write(&loaded)?;
         Ok(true)
     }

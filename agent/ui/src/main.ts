@@ -1,19 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 
-// The app shows a window only twice: the first-run setup (privacy notice and
-// names), and when someone uninstalls (the uninstall password).
+// The app shows a window only twice: the first-run setup (the two names; it
+// closes as soon as they are saved), and when someone uninstalls (the
+// uninstall password). Nothing else is shown, the server address included.
 
 interface SetupView {
   mode: 'setup';
-  notice: string;
-  serverUrl: string | null;
-  version: string;
   defaultPcName: string;
 }
 
 interface PasswordView {
   mode: 'password';
-  version: string;
 }
 
 type View = SetupView | PasswordView;
@@ -24,16 +21,13 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-function show(id: 'setup-view' | 'done-view' | 'password-view'): void {
-  for (const view of ['setup-view', 'done-view', 'password-view']) {
+function show(id: 'setup-view' | 'password-view'): void {
+  for (const view of ['setup-view', 'password-view']) {
     $(view).hidden = view !== id;
   }
 }
 
 function setup(view: SetupView): void {
-  // The notice is wrapped for a terminal; let the window wrap it instead.
-  $('notice').textContent = view.notice.replace(/([^\n])\n(?!\n| +- )/g, '$1 ');
-  $('server').textContent = view.serverUrl ? `Server: ${view.serverUrl}` : '';
   $<HTMLInputElement>('pc-name').value = view.defaultPcName;
   show('setup-view');
   $<HTMLInputElement>('developer').focus();
@@ -49,8 +43,7 @@ function setup(view: SetupView): void {
         pcName: $<HTMLInputElement>('pc-name').value,
         developerName: $<HTMLInputElement>('developer').value,
       });
-      show('done-view');
-      setTimeout(() => void invoke('close_window'), 3000);
+      await invoke('close_window');
     } catch (err) {
       error.textContent = String(err);
       save.disabled = false;
@@ -84,7 +77,6 @@ function password(): void {
 
 void (async () => {
   const view = await invoke<View>('get_view');
-  $('version').textContent = `v${view.version}`;
   if (view.mode === 'password') password();
   else setup(view);
 })();

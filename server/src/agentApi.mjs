@@ -90,6 +90,21 @@ export async function handleAgentHeartbeat(ctx, req, res) {
     }
   }
 
+  // The names come from the PC's own setup, where changing them needs the
+  // uninstall password. Registering sent them once; a rename later arrives here.
+  const pcName = field(body, 'pcName', 120).trim();
+  const developerName = field(body, 'developerName', 120).trim();
+  if ((pcName && pcName !== device.device_name) || (developerName && developerName !== device.developer_name)) {
+    const before = `${device.device_name} / ${device.developer_name}`;
+    const after = `${pcName || device.device_name} / ${developerName || device.developer_name}`;
+    db.prepare(
+      `UPDATE devices SET device_name = COALESCE(NULLIF(?, ''), device_name),
+                          developer_name = COALESCE(NULLIF(?, ''), developer_name)
+        WHERE device_id = ?`,
+    ).run(pcName, developerName, device.device_id);
+    audit(db, after, 'device.rename', device.device_id, `${before} → ${after}`, { target: after, result: 'ok' });
+  }
+
   db.prepare(
     `UPDATE devices
         SET last_heartbeat_at = ?, monitoring = 1,

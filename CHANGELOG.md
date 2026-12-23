@@ -2,6 +2,44 @@
 
 All notable changes are listed here. Versions follow semantic versioning.
 
+## 0.1.5 (2026-12-23)
+
+- Pause now also stops a chat that is already working: a second hook
+  (PreToolUse) runs before each tool call, so while paused Claude cannot run
+  commands or edit files even in a turn that started before the pause. The
+  agent adds it by itself to Claude Code's settings on each PC once updated.
+- The hook now reads all of what Claude Code sends it (and throws it away
+  unread) before answering, so a long prompt can no longer make the pause
+  check fail and let the prompt through.
+- Usage counts every chat Claude Code still keeps, however old (the 56-day
+  limit is gone), and chats read before project names were kept get their
+  project name sent once.
+- A new **Projects** page: tokens recorded per project across the team (this
+  week, all time, chats, who worked on it, last used), each person's
+  projects, and a picker to show one person. The Team page also lists each
+  person's projects. A developer signed in to their own view sees theirs.
+- Changing the PC name or your name with `setup` on a PC now reaches the
+  dashboard with the next heartbeat, and the Audit page logs it ("Renamed on
+  the PC"). Before, the server kept the names from the first setup.
+- The setup window only asks for the PC name and your name, then closes. It
+  no longer shows the server address or any other detail.
+- `npm run delete-chats -- --developer NAME --project NAME [--pc NAME]
+  [--dry-run]` deletes one person's chats in the projects named, with their
+  usage. It backs up the database first, writes an audit line, and remembers
+  the chats, so neither a later merge nor a PC can add them back (schema v7).
+- `npm run rename-project -- --developer NAME --project "OLD=NEW" [--pc NAME]
+  [--dry-run]` gives one person's chats in a project another name and keeps
+  their tokens. It backs up the database first and writes an audit line. The
+  new name stays, whatever a PC or a later merge sends (schema v8). The audit
+  line names only the new names, and a deleted chat's project is not logged
+  at all. `npm run find-text -- WORD …` checks that a name is gone from every
+  table of the database. `--no-audit` writes no Audit line, and
+  `npm run remove-audit` removes the lines these commands wrote.
+- `npm run merge` can be run again at any time: chats from the old VS Code
+  extension that grew since the last run are brought up to date (never chats
+  this agent reports), and project names are filled in. The upgrade to
+  schema v5 no longer clears project names.
+
 ## 0.1.4 (2026-12-18)
 
 - TokenTally is now called **ClaudeWatch**: in the installers, the setup

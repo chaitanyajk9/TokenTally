@@ -160,3 +160,33 @@ describe('extension and agent on the same PC', () => {
     assert.equal(figures(db).owner, AGENT);
   });
 });
+
+describe('a project name sent on its own (no slots)', () => {
+  const nameOnly = (id, project) => ({ eventId: id, kind: 'usage.slots', payload: { sessionId: 'chat', project, slots: [] } });
+  const project = (db) => db.prepare("SELECT workspace FROM sessions WHERE session_id = 'chat'").get()?.workspace;
+
+  test("names the agent's own chat and keeps its figures", () => {
+    const db = setup();
+    const own = agentSlots();
+    delete own.payload.project;
+    applyEvent(db, AGENT, own, NOW);
+    assert.equal(project(db), null);
+    assert.equal(applyEvent(db, AGENT, nameOnly('n1', '/home/ada/shop'), NOW), 'applied');
+    assert.equal(project(db), 'shop');
+    assert.equal(figures(db).allTime, AGENT_TOTAL);
+  });
+
+  test("never takes over the extension's chat, so its figures stay", () => {
+    const db = setup();
+    applyEvent(db, EXT, extSlots(), NOW);
+    applyEvent(db, AGENT, nameOnly('n2', 'shop'), NOW);
+    assert.equal(figures(db).owner, EXT);
+    assert.equal(figures(db).allTime, 150);
+  });
+
+  test('does not create a chat the server never saw', () => {
+    const db = setup();
+    applyEvent(db, AGENT, nameOnly('n3', 'shop'), NOW);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM sessions').get().n, 0);
+  });
+});

@@ -416,7 +416,9 @@ fn a_bom_and_corrupt_lines_do_not_stop_collection() {
 }
 
 #[test]
-fn transcripts_older_than_56_days_are_not_read() {
+/// However old a transcript is, it is read: Claude Code deletes them after a
+/// while, so whatever is still on the PC counts (as it did in ClaudeWatch).
+fn old_transcripts_are_read_too() {
     let f = Fixture::new();
     f.append(
         &f.main,
@@ -429,9 +431,9 @@ fn transcripts_older_than_56_days_are_not_read() {
         )],
     );
     let mut state = CollectorState::default();
-    let far_future = now_ms() + 57 * 86_400_000;
+    let far_future = now_ms() + 400 * 86_400_000;
     state.poll(&f.claude, far_future);
-    assert!(state.take_slot_events(DEVICE, far_future, true).is_empty());
+    assert_eq!(state.take_slot_events(DEVICE, far_future, true).len(), 1);
 }
 
 #[test]
@@ -543,4 +545,40 @@ fn no_content_leaks_into_what_is_stored_or_sent() {
         !state_file.contains("\"main\""),
         "collector state has the git branch"
     );
+}
+
+/// A PC that read its chats before project names were kept sends each chat's
+/// project once, on its own: no slots, so the server's figures are untouched.
+#[test]
+fn chats_read_before_projects_were_kept_get_their_name_alone() {
+    let f = Fixture::new();
+    f.append(
+        &f.main,
+        &[assistant(
+            "m1",
+            &ts(17, 9, 0, 0),
+            "claude-opus-5-5",
+            [1, 2, 3, 4],
+            "hi",
+        )],
+    );
+    let mut state = CollectorState::default();
+    assert_eq!(poll(&mut state, &f.claude).len(), 1);
+
+    // The state file as an older agent left it: no project names, no pass.
+    let mut old = serde_json::to_value(&state).unwrap();
+    for file in old["files"].as_object_mut().unwrap().values_mut() {
+        file["cursor"].as_object_mut().unwrap().remove("project");
+    }
+    let old = old.as_object_mut().unwrap();
+    old.remove("project_pass_version");
+    old.remove("name_only");
+    let mut state: CollectorState = serde_json::from_value(Value::Object(old.clone())).unwrap();
+
+    let events = poll(&mut state, &f.claude);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["kind"], "usage.slots");
+    assert_eq!(events[0]["payload"]["project"], "billing");
+    assert_eq!(events[0]["payload"]["slots"], json!([]));
+    assert!(poll(&mut state, &f.claude).is_empty(), "sent once");
 }

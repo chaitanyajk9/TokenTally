@@ -388,9 +388,26 @@ impl Agent {
         let Some(token) = self.tokens.get() else {
             return;
         };
+        // Names changed with `setup` while the agent runs are picked up here.
+        if let Some(setup) = Setup::load(&self.cfg.data_dir) {
+            if setup != self.cfg.setup {
+                tracing::info!(
+                    pc = %setup.pc_name,
+                    developer = %setup.developer_name,
+                    "names changed in setup"
+                );
+                let mut status = self.status.lock().unwrap();
+                status.pc_name = setup.pc_name.clone();
+                status.developer_name = setup.developer_name.clone();
+                drop(status);
+                self.cfg.setup = setup;
+            }
+        }
         let credentials = self.cfg.claude_dir.join(".credentials.json");
         let mut req = HeartbeatRequest {
             device_id: self.cfg.device_id.clone(),
+            pc_name: Some(self.cfg.setup.pc_name.clone()),
+            developer_name: Some(self.cfg.setup.developer_name.clone()),
             agent_version: crate::AGENT_VERSION.into(),
             claude_code_version: self.collector.claude_code_version(),
             logged_in: Some(crate::logout::logged_in(&self.cfg.claude_dir, &credentials)),

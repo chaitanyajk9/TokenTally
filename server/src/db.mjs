@@ -72,8 +72,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   ended_at                TEXT,
   end_reason              TEXT,
   state                   TEXT NOT NULL DEFAULT 'active',
-  -- No longer written, and cleared by migration 5: the server does not
-  -- record which project anyone works on. Kept so older databases still fit.
+  -- The project's name (the git repository or folder, never its path).
   workspace               TEXT,
   git_branch              TEXT,
   claude_code_version     TEXT,
@@ -246,12 +245,13 @@ function migrate(db) {
       throw err;
     }
   }
-  // Version 5: project folders and git branches are no longer kept. Any
-  // recorded before are wiped.
+  // Version 5: git branches are no longer kept; any recorded before are
+  // wiped. (Until 0.1.4 this wiped project names too, which are kept again,
+  // so an old ClaudeWatch database imported or merged now keeps them.)
   if (version < 5) {
-    // A hand-made old database can lack either column.
+    // A hand-made old database can lack the column.
     const have = new Set(db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name));
-    const clear = ['workspace', 'git_branch'].filter((c) => have.has(c));
+    const clear = ['git_branch'].filter((c) => have.has(c));
     db.exec('BEGIN');
     try {
       if (clear.length) {
@@ -271,6 +271,44 @@ function migrate(db) {
     db.exec(SETTINGS_DDL);
     db.exec('PRAGMA user_version = 6');
   }
+  // Version 7: chats an admin deleted (npm run delete-chats), so neither a
+  // later merge nor a PC can add them back.
+  if (version < 7) {
+    db.exec(DELETED_DDL);
+    db.exec('PRAGMA user_version = 7');
+  }
+  // Version 8: project names an admin gave chats (npm run rename-project),
+  // which win over the name a PC or a merge sends.
+  if (version < 8) {
+    db.exec(RENAMED_DDL);
+    db.exec('PRAGMA user_version = 8');
+  }
+}
+
+const RENAMED_DDL = `
+CREATE TABLE IF NOT EXISTS renamed_projects (
+  session_id   TEXT PRIMARY KEY,
+  project      TEXT NOT NULL,
+  renamed_at   TEXT NOT NULL
+);`;
+
+/** The project name a chat should have: the admin's, when they renamed it, else `incoming`. */
+export function projectFor(db, sessionId, incoming) {
+  const renamed = sessionId && db.prepare('SELECT project FROM renamed_projects WHERE session_id = ?').get(sessionId);
+  return renamed ? renamed.project : incoming;
+}
+
+const DELETED_DDL = `
+CREATE TABLE IF NOT EXISTS deleted_sessions (
+  session_id   TEXT PRIMARY KEY,
+  deleted_at   TEXT NOT NULL,
+  developer    TEXT,
+  project      TEXT
+);`;
+
+/** Whether an admin deleted this chat. */
+export function isDeletedSession(db, sessionId) {
+  return Boolean(sessionId && db.prepare('SELECT 1 FROM deleted_sessions WHERE session_id = ?').get(sessionId));
 }
 
 /** Adds the columns a table lacks, so a migration can be re-run safely. */
@@ -342,7 +380,7 @@ export function initialise(db) {
   return db;
 }
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 8;
 
 /** Test helper: a throwaway in-memory database. */
 export function openTestDatabase() {

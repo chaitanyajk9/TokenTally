@@ -15,7 +15,7 @@
 //! per-machine MSI, or (macOS) the tray's "Enable locked mode", run
 //! `tokentally-agent lock --if-built-locked`.
 
-use crate::hook::{desired_entry, is_ours, EVENT};
+use crate::hook::{desired_entry, is_ours, tool_entry, EVENT, TOOL_EVENT};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -37,11 +37,15 @@ pub fn dropin_path() -> PathBuf {
     managed_dir().join("managed-settings.d").join(FILE_NAME)
 }
 
-/// The drop-in's contents: the hook, and with `hooks_only` the setting that
+/// The drop-in's contents: the hooks, and with `hooks_only` the setting that
 /// blocks every user, project and plugin hook.
 pub fn dropin_contents(hook_program: &Path, hooks_only: bool) -> Value {
+    let entry = desired_entry(hook_program, None);
     let mut settings = json!({
-        "hooks": { EVENT: [ { "hooks": [ desired_entry(hook_program, None) ] } ] }
+        "hooks": {
+            EVENT: [ { "hooks": [ &entry ] } ],
+            TOOL_EVENT: [ { "matcher": "*", "hooks": [ tool_entry(&entry) ] } ],
+        }
     });
     if hooks_only {
         settings["allowManagedHooksOnly"] = json!(true);
@@ -49,20 +53,23 @@ pub fn dropin_contents(hook_program: &Path, hooks_only: bool) -> Value {
     settings
 }
 
-/// Whether the drop-in at `path` holds a ClaudeWatch hook.
+/// Whether the drop-in at `path` holds a ClaudeWatch hook (a drop-in
+/// written before PreToolUse was added holds only the prompt hook).
 pub fn holds_our_hook(path: &Path) -> bool {
     let Some(value) = crate::fsutil::read_json::<Value>(path) else {
         return false;
     };
-    value
-        .get("hooks")
-        .and_then(|h| h.get(EVENT))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|group| group.get("hooks").and_then(Value::as_array))
-        .flatten()
-        .any(is_ours)
+    [EVENT, TOOL_EVENT].iter().any(|event| {
+        value
+            .get("hooks")
+            .and_then(|h| h.get(*event))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|group| group.get("hooks").and_then(Value::as_array))
+            .flatten()
+            .any(is_ours)
+    })
 }
 
 /// Locked mode is on for this PC.
@@ -125,7 +132,7 @@ pub fn lock(only_if_built_locked: bool) -> Result<String, String> {
         &dropin_contents(&program, crate::config::LOCKED_HOOKS_ONLY),
     )?;
     Ok(format!(
-        "Locked mode on: {} runs {} before every Claude Code prompt{}.",
+        "Locked mode on: {} runs {} before every Claude Code prompt and tool call{}.",
         path.display(),
         program.display(),
         if crate::config::LOCKED_HOOKS_ONLY {
@@ -164,6 +171,9 @@ mod tests {
             written["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
             "/usr/bin/tokentally-hook"
         );
+        let tool = &written["hooks"]["PreToolUse"][0];
+        assert_eq!(tool["matcher"], "*");
+        assert_eq!(tool["hooks"][0]["args"], json!(["hook", "pre-tool-use"]));
         assert!(written.get("allowManagedHooksOnly").is_none());
         // No temporary file is left where Claude Code would read it.
         let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
